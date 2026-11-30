@@ -23,7 +23,8 @@ interface NavItem {
 const PORTAL_PATHS = ["/mijn-aanvragen", "/financieringsaanvraag", "/admin", "/account", "/portaal"]
 
 // Public navigation. The situation pages are not in the menu (Olivier, 26
-// November 2026); the footer and the product page link to them.
+// November 2026); the footer links to each of them and the product page for
+// borrowers links to their overview (/situaties).
 // Page lists come from lib/site-nav.ts so menu, footer, homepage and sitemap stay in sync.
 const NAV_ITEMS: NavItem[] = [
   { href: BORROWER_PAGE.href, label: "Voor leningnemers" },

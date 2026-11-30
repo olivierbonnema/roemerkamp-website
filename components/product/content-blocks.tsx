@@ -154,9 +154,3 @@ export function RelatedList({ items }: { items: RelatedItem[] }) {
     </ul>
   )
 }
-
-/* ── Vetgedrukte inleiding van een alinea ── */
-
-export function Strong({ children }: { children: ReactNode }) {
-  return <strong className="font-semibold text-[#1e3a5f]">{children}</strong>
-}

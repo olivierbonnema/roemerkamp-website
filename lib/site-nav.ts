@@ -39,8 +39,8 @@ export interface StaticPost {
 export const BORROWER_PAGE: SitePage = {
   href: "/vastgoedfinanciering-zonder-bank",
   label: "Voor leningnemers",
-  description: "Vastgoedfinanciering zonder bank, met de voorwaarden, de kosten, een rekenvoorbeeld en de aanvraag.",
-  updated: "2026-11-02",
+  description: "Vastgoedfinanciering zonder bank, met de voorwaarden, de kosten en het verloop van een aanvraag.",
+  updated: "2026-11-30",
 }
 
 /** The product page for investors. */
@@ -48,7 +48,7 @@ export const INVESTOR_PAGE: SitePage = {
   href: "/voor-investeerders",
   label: "Voor investeerders",
   description: "Het rendement, de zekerheden, de risico's en de werkwijze van investeren in vastgoedleningen met hypothecaire zekerheid.",
-  updated: "2026-11-02",
+  updated: "2026-11-30",
 }
 
 /** Situation pages: what is different in this situation, with a link to the product page. Menu order. */
