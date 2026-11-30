@@ -1,8 +1,18 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { SituationPage } from '@/components/product/situation-page'
-import { ArticleSection, Note } from '@/components/product/article-layout'
-import { DataTable, DefinitionList } from '@/components/product/content-blocks'
+import { MoreLink, PageSection, Text, TopicGrid, TwoColumns } from '@/components/product/page-blocks'
+import type { Topic } from '@/components/product/page-blocks'
+import { PAGINAS } from '@/lib/product-content'
 import { pageMetadata } from '@/lib/seo'
+
+// "Overbrugging en verbouwing", a situation page in the short set-up of
+// 30 November 2026. Every fact comes from the page as it was. Cut: the
+// sentence that said what the page holds, the sentence on the rentedepot
+// where it stood a second time, and the worked example with made-up figures.
+// The table "Rentedepot / Bouwdepot" is now two paragraphs: its cells written
+// out as sentences. New is the link to the article on the exit, which holds
+// what went from here in more depth.
 
 export const metadata: Metadata = pageMetadata({
   path: "/overbruggingsfinanciering-verbouwing",
@@ -11,30 +21,50 @@ export const metadata: Metadata = pageMetadata({
   description: "Tijdelijk geld nodig bij een aankoop, verbouwing of veilingkoop, tot de verkoop of herfinanciering rond is? Met rentedepot of bouwdepot, vanaf €200.000.",
 })
 
-const situaties = [
+const situaties: Topic[] = [
   {
-    term: 'Nieuw pand gekocht, huidige woning nog niet verkocht',
+    title: 'Nieuw pand gekocht, huidige woning nog niet verkocht',
     text: 'De overbrugging dicht het verschil totdat de verkoopopbrengst beschikbaar is. De overwaarde in de huidige woning dient als zekerheid.',
   },
   {
-    term: 'Verbouwing of uitbreiding',
+    title: 'Verbouwing of uitbreiding',
     text: 'De bank wil de hypotheek niet verhogen of doet er te lang over. Een tijdelijke lening met bouwdepot financiert de verbouwing totdat de definitieve financiering rond is.',
   },
   {
-    term: 'Aankoop op een veiling',
+    title: 'Aankoop op een veiling',
     text: 'Een veilingaankoop moet vaak binnen enkele weken worden betaald. Een bancaire hypotheek haalt die termijn zelden. Wij rekenen op één tot drie weken vanaf een volledige aanvraag.',
   },
   {
-    term: 'Vastgoed in ontwikkeling',
+    title: 'Vastgoed in ontwikkeling',
     text: 'Tijdelijke financiering tot de verkoop of de permanente financiering na oplevering.',
   },
   {
-    term: 'Splitsing of transformatie',
+    title: 'Splitsing of transformatie',
     text: 'Een pand splitsen of de bestemming wijzigen, en pas na realisatie van de waardestijging definitief financieren.',
   },
   {
-    term: 'Aflopende lening, nieuwe hypotheek nog niet rond',
-    text: 'Een overbrugging om de continuïteit te waarborgen. Zie ook herfinanciering vastgoed.',
+    title: 'Aflopende lening, nieuwe hypotheek nog niet rond',
+    text: (
+      <p className="text-gray-700 leading-relaxed">
+        Een overbrugging om de continuïteit te waarborgen. Zie ook{' '}
+        <Link href="/herfinanciering-vastgoed" className="text-[#311e86] hover:underline">
+          herfinanciering vastgoed
+        </Link>
+        .
+      </p>
+    ),
+  },
+]
+
+// The two instruments. Each sentence is a cell of the table the page had.
+const depots: Topic[] = [
+  {
+    title: 'Rentedepot',
+    text: 'De rente voor de looptijd wordt bij het passeren uit de lening apart gezet. U heeft dan geen maandlasten tijdens een verbouwing of in de periode tot de verkoop. Wij hebben de looptijd en het rentepercentage nodig. Het depot wordt meegenomen in de hoofdsom en telt mee in de totale schuld.',
+  },
+  {
+    title: 'Bouwdepot',
+    text: 'Het deel van de lening dat voor de verbouwing is bestemd, wordt in depot gehouden. De uitbetaling gaat in delen, op basis van de voortgang van het werk. Wij hebben een begroting, een planning, de vergunningen en voor elke uitbetaling facturen van de aannemer nodig. Het depot telt mee in de totale schuld. Wij kijken naar de waarde nu en na oplevering.',
   },
 ]
 
@@ -59,93 +89,66 @@ export default function OverbruggingsfinancieringPage() {
       title="Overbruggingsfinanciering bij aankoop, verbouwing of veiling"
       intro="Een tijdelijke lening met vastgoed als zekerheid voor een verbouwing, een aankoop vóór de verkoop, een veiling of een project. Van €200.000 tot €5.000.000, 6 tot 60 maanden, met rentedepot en bouwdepot als dat past."
       image={{ src: '/images/bericht-2-brug.jpg', alt: 'Brug over een gracht', position: 'center 55%' }}
-      lead={
-        <>
-          Een overbrugging wordt niet beoordeeld op de lening, maar op hoe hij eindigt. Op deze pagina leest u voor welke
-          situaties overbruggingsfinanciering werkt, hoe het rentedepot en het bouwdepot werken, wanneer een
-          exit haalbaar is en wat de voorwaarden zijn.
-        </>
-      }
       faq={faq}
     >
-      <ArticleSection id="wat" title="Wat is overbruggingsfinanciering?">
-        <p>
-          Overbruggingsfinanciering is een tijdelijke lening die het gat dicht tussen twee momenten. Denk aan de aankoop van nieuw
-          vastgoed en de verkoop van het huidige, of de start van een verbouwing en de definitieve financiering erna. De
-          lening heeft een 1e of opvolgend hypotheekrecht op vastgoed als zekerheid.
-        </p>
-        <p>
-          Banken bieden ook overbruggingskrediet, maar zijn daarin traag en kieskeurig. Wij werken met particuliere
-          investeerders en kunnen snel schakelen. Wij beoordelen de betaalbaarheid van de rente, de waarde van het
-          onderpand en het realistische perspectief op terugbetaling, niet langs de norm van drie jaar inkomen. De rente
-          kan vooraf uit de lening
-          worden voldaan via een rentedepot, zodat u tijdens de overbrugging geen maandlasten heeft.
-        </p>
-      </ArticleSection>
+      <TwoColumns
+        left={{
+          id: 'wat',
+          heading: 'Wat is overbruggingsfinanciering?',
+          children: (
+            <>
+              <Text>
+                Overbruggingsfinanciering is een tijdelijke lening die het gat dicht tussen twee momenten. Denk aan de
+                aankoop van nieuw vastgoed en de verkoop van het huidige, of de start van een verbouwing en de
+                definitieve financiering erna. De lening heeft een 1e of opvolgend hypotheekrecht op vastgoed als
+                zekerheid.
+              </Text>
+              <Text>
+                Banken bieden ook overbruggingskrediet, maar zijn daarin traag en kieskeurig. Wij werken met particuliere
+                investeerders en kunnen snel schakelen. Wij beoordelen de betaalbaarheid van de rente, de waarde van het
+                onderpand en het realistische perspectief op terugbetaling, niet langs de norm van drie jaar inkomen.
+              </Text>
+            </>
+          ),
+        }}
+        right={{
+          id: 'exit',
+          heading: 'De exit bepaalt alles',
+          children: (
+            <>
+              <Text>
+                Bij een overbrugging is de belangrijkste vraag niet hoeveel u leent, maar hoe de lening eindigt. De
+                gangbare exits zijn de verkoop van het huidige of het verbouwde pand, of een bankhypotheek zodra de
+                verbouwing is opgeleverd en de nieuwe waarde is getaxeerd. Een haalbare en realistische exit heeft een
+                datum, een onderbouwing en ruimte in de planning.
+              </Text>
+              <Text>
+                Loopt het uit, bijvoorbeeld omdat de verkoop langer duurt, dan bespreken wij met de investeerder een
+                verlenging. Dat gaat makkelijker als de exit nog steeds haalbaar en realistisch is en de rente via het
+                rentedepot is gedekt. Een overbrugging zonder duidelijke exit nemen wij niet in behandeling.
+              </Text>
+              <p>
+                <MoreLink href={PAGINAS.exit.href} label="Meer over de exit" />
+              </p>
+            </>
+          ),
+        }}
+      />
 
-      <ArticleSection id="situaties" title="Typische situaties">
-        <p>Wat ze gemeen hebben, is een tijdelijk gat in de financiering en voldoende onderpand.</p>
-        <DefinitionList items={situaties} />
-      </ArticleSection>
+      <PageSection id="situaties" heading="Typische situaties">
+        <Text className="mt-6 max-w-3xl">
+          Wat ze gemeen hebben, is een tijdelijk gat in de financiering en voldoende onderpand.
+        </Text>
+        <TopicGrid items={situaties} />
+      </PageSection>
 
-      <ArticleSection id="depots" title="Rentedepot en bouwdepot">
-        <p>
+      <PageSection id="depots" heading="Rentedepot en bouwdepot">
+        <Text className="mt-6 max-w-3xl">
           Twee instrumenten die bij een overbrugging vaak worden ingezet. Beide worden uit de lening gevormd en staan in
           de termsheet.
-        </p>
-        <DataTable
-          head={['', 'Rentedepot', 'Bouwdepot']}
-          rows={[
-            ['Wat is het', 'De rente voor de looptijd wordt bij het passeren uit de lening apart gezet', 'Het deel van de lening dat voor de verbouwing is bestemd, wordt in depot gehouden'],
-            ['Waarvoor', 'Geen maandlasten tijdens een verbouwing of in de periode tot de verkoop', 'Uitbetaling in delen, op basis van de voortgang van het werk'],
-            ['Wat wij nodig hebben', 'De looptijd en het rentepercentage. Het depot wordt meegenomen in de hoofdsom', 'Een begroting, een planning, de vergunningen en facturen van de aannemer voor elke uitbetaling'],
-            ['Effect op de LTV', 'Het depot telt mee in de totale schuld', 'Het depot telt mee in de totale schuld. Wij kijken naar de waarde nu en na oplevering'],
-          ]}
-        />
-      </ArticleSection>
-
-      <ArticleSection id="exit" title="De exit bepaalt alles">
-        <p>
-          Bij een overbrugging is de belangrijkste vraag niet hoeveel u leent, maar hoe de lening eindigt. De gangbare
-          exits zijn de verkoop van het huidige of het verbouwde pand, of een bankhypotheek zodra de verbouwing is opgeleverd
-          en de nieuwe waarde is getaxeerd. Een haalbare en realistische exit heeft een datum, een onderbouwing en
-          ruimte in de planning.
-        </p>
-        <p>
-          Loopt het uit, bijvoorbeeld omdat de verkoop langer duurt, dan bespreken wij met de investeerder een
-          verlenging. Dat gaat makkelijker als de exit nog steeds haalbaar en realistisch is en de rente via het rentedepot is
-          gedekt. Een overbrugging zonder duidelijke exit nemen wij niet in behandeling.
-        </p>
-      </ArticleSection>
-
-      <ArticleSection id="rekenvoorbeeld" title="Rekenvoorbeeld verbouwing">
-        <p>
-          Een woning met een marktwaarde van €800.000 en een bestaande bankhypotheek van €300.000. De eigenaar wil voor
-          €200.000 verbouwen en verwacht dat de woning daarna €1.000.000 waard is, waarna de bank de hypotheek verhoogt.
-        </p>
-        <DataTable
-          alignLast="right"
-          rows={[
-            ['Marktwaarde nu, volgens taxatie', '€800.000'],
-            ['Maximale totale schuld bij 70% loan-to-value', '€560.000'],
-            ['Bestaande hypotheek, 1e hypotheekrecht', '€300.000'],
-            ['Ruimte voor de overbrugging', '€260.000'],
-            ['Lening met 2e hypotheekrecht', '€250.000'],
-            ['Waarvan bouwdepot', '€200.000'],
-            ['Waarvan rentedepot, 12 maanden à 8%', '€20.000'],
-            ['Waarvan vrij beschikbaar, voor behandelingskosten en onvoorzien', '€30.000'],
-            ['Exit', 'Bankhypotheek na oplevering, op basis van de nieuwe waarde'],
-          ]}
-        />
-        <Note>
-          Fictief voorbeeld met een indicatieve rente van 8%. De behandelingskosten zijn 1% van het leenbedrag met een
-          minimum van €3.000. De kosten van de notaris komen hier nog bij. Wij rekenen de loan-to-value op de waarde nu. De
-          waarde na oplevering is de basis voor de exit.
-        </Note>
-      </ArticleSection>
-
-
-
+        </Text>
+        <TopicGrid items={depots} columns={2} />
+      </PageSection>
     </SituationPage>
   )
 }

@@ -1,9 +1,19 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { SituationPage } from '@/components/product/situation-page'
-import { ArticleSection, Note } from '@/components/product/article-layout'
-import { DataTable, DefinitionList } from '@/components/product/content-blocks'
+import { PageSection, Point, Text, TopicGrid, TwoColumns } from '@/components/product/page-blocks'
+import type { Topic } from '@/components/product/page-blocks'
 import { pageMetadata } from '@/lib/seo'
+
+// "Onderhandse hypotheek", a situation page in the short set-up of
+// 30 November 2026. Every fact comes from the page as it was. Cut: the
+// sentence that said what the page holds, the sentences on the notary and the
+// Stichting where they stood a second time, and the list "Voor welke
+// situaties" (each of its four is a situation page of its own, the closing
+// block links to their overview). The table "Via Lange & Partners / Onderling"
+// is now two paragraphs: its cells written out as sentences. Of the column
+// "Via Lange & Partners" the rows Beoordeling and Betalingen are left out:
+// "Hoe de zekerheid is geregeld" says them.
 
 export const metadata: Metadata = pageMetadata({
   path: "/onderhandse-hypotheek",
@@ -12,41 +22,15 @@ export const metadata: Metadata = pageMetadata({
   description: "Onderhandse hypotheek van particuliere investeerders, met hypotheekrecht op uw vastgoed en betalingen via een onafhankelijke Stichting. Vanaf €200.000.",
 })
 
-const zekerheid = [
+// The two ways. Each sentence is a cell of the table the page had.
+const vergelijking: Topic[] = [
   {
-    term: 'Hypotheekrecht via de notaris en het Kadaster',
-    text: 'De notaris legt de hypotheek vast in een akte en schrijft die in bij het Kadaster, als 1e of opvolgend hypotheekrecht. De geldverstrekker heeft daarmee dezelfde zekerheid als een bank.',
+    title: 'Via Lange & Partners',
+    text: 'De geldverstrekker is een investeerder uit ons netwerk, die u niet hoeft te kennen. De afspraken staan in een termsheet, een leningsovereenkomst en een hypotheekakte bij de notaris. De rente is vanaf 7% per jaar, afhankelijk van de LTV, het type vastgoed en een 1e of opvolgend hypotheekrecht. Uw aanspreekpunt is Lange & Partners, van aanvraag tot aflossing.',
   },
   {
-    term: 'Betalingen via een onafhankelijke Stichting',
-    text: 'Rente en aflossing betaalt u aan de Stichting. Er gaat nooit geld rechtstreeks tussen u en de investeerder.',
-  },
-  {
-    term: 'Beoordeling vooraf',
-    text: 'Pas als een aanvraag voldoet aan onze criteria voor onderpand, betaalbaarheid en exit, leggen wij hem voor aan investeerders. Wij controleren de betrokkenen ook in de openbare registers, zoals de sanctielijsten en het insolventieregister.',
-  },
-  {
-    term: 'Eén termsheet voor beide partijen',
-    text: 'Hoofdsom, rente, looptijd, zekerheden, kosten en voorwaarden staan op papier voordat u tekent. De investeerder ziet hetzelfde document. Er zit geen tweede versie achter.',
-  },
-]
-
-const situaties = [
-  {
-    term: 'Overbrugging bij de aankoop van vastgoed',
-    text: 'Snel financieren bij een veiling, een deadline of een aankoop vóór de verkoop van het huidige pand.',
-  },
-  {
-    term: 'Financiering van een beleggings- of bedrijfspand',
-    text: 'Verhuurde woningen, winkels, kantoren en bedrijfsruimten die de bank niet of niet snel genoeg financiert.',
-  },
-  {
-    term: 'Inkomen dat niet in de bancaire normen past',
-    text: 'Ondernemers, DGA\'s en zelfstandigen met wisselend of recent gestart inkomen, bij voldoende overwaarde in het vastgoed.',
-  },
-  {
-    term: 'Geen of te weinig jaarcijfers',
-    text: 'Minder dan drie afgesloten boekjaren is bij ons geen beletsel. Het onderpand en de exit zijn leidend.',
+    title: 'Onderling, bijvoorbeeld met familie',
+    text: 'De geldverstrekker is iemand uit uw eigen kring. Er is geen beoordeling, partijen bepalen zelf. De afspraken staan in een leningsovereenkomst. Een hypotheekrecht vereist ook hier een notariële akte. De betalingen gaan rechtstreeks tussen partijen. De rente is vrij af te spreken. Voor de fiscus moet de rente zakelijk zijn. Uw aanspreekpunt is de geldverstrekker zelf.',
   },
 ]
 
@@ -70,78 +54,83 @@ export default function OnderhandseHypotheekPage() {
       title="Onderhandse hypotheek"
       intro="Een lening van een particuliere geldverstrekker, gedekt door uw vastgoed en notarieel vastgelegd. Wij beoordelen de aanvraag en koppelen u aan een investeerder uit ons netwerk, met volledige hypothecaire zekerheid. Van €200.000 tot €5.000.000."
       image={{ src: '/images/over-ons-section.jpg', alt: 'Het kantoor van Lange & Partners aan de Wilhelminastraat in Haarlem', position: 'center 80%' }}
-      lead={
-        <>
-          "Onderhands" verwijst naar de partijen, niet naar de manier van vastleggen. De geldverstrekker is een
-          particulier in plaats van een bank, maar de hypotheek wordt gewoon via de notaris gevestigd en bij het Kadaster
-          ingeschreven. Op deze pagina leest u hoe dat werkt, hoe de zekerheid is geregeld en wat het verschil is met een
-          lening die u onderling afspreekt.
-        </>
-      }
       faq={faq}
     >
-      <ArticleSection id="wat" title="Wat is een onderhandse hypotheek?">
-        <p>
-          Een onderhandse hypotheek is een lening waarbij het geld niet van een bank komt, maar van een particuliere
-          investeerder die zijn vermogen wil beleggen in vastgoedleningen. De afspraken worden tussen
-          partijen gemaakt, maar de zekerheid wordt net als bij een bank formeel geregeld. De notaris legt de hypotheek vast
-          in een akte en schrijft die in bij het Kadaster.
-        </p>
-        <p>
-          Lange &amp; Partners treedt op als bemiddelaar. Wij beoordelen de aanvraag, structureren de financiering,
-          leggen de voorwaarden vast in een termsheet en brengen de lening onder bij een investeerder uit ons netwerk.
-          Alle geldstromen lopen via een onafhankelijke Stichting. De looptijd is 6 tot 60 maanden. De lening is bedoeld
-          als tijdelijke financiering.
-        </p>
-      </ArticleSection>
+      <TwoColumns
+        left={{
+          id: 'wat',
+          heading: 'Wat is een onderhandse hypotheek?',
+          children: (
+            <>
+              <Text>
+                "Onderhands" verwijst naar de partijen, niet naar de manier van vastleggen. Een onderhandse hypotheek is
+                een lening waarbij het geld niet van een bank komt, maar van een particuliere investeerder die zijn
+                vermogen wil beleggen in vastgoedleningen. De afspraken worden tussen partijen gemaakt, maar de zekerheid
+                wordt net als bij een bank formeel geregeld.
+              </Text>
+              <Text>
+                Lange &amp; Partners treedt op als bemiddelaar. Wij beoordelen de aanvraag, structureren de financiering,
+                leggen de voorwaarden vast in een termsheet en brengen de lening onder bij een investeerder uit ons
+                netwerk. De looptijd is 6 tot 60 maanden. De lening is bedoeld als tijdelijke financiering.
+              </Text>
+              <Text>
+                Een onderhandse hypotheek past bij situaties waarin de bank geen passende financiering kan of wil bieden.
+              </Text>
+            </>
+          ),
+        }}
+        right={{
+          id: 'zekerheid',
+          heading: 'Hoe de zekerheid is geregeld',
+          children: (
+            <>
+              <Text>Veiligheid voor alle betrokkenen is een voorwaarde, geen bijzaak. Zo is de structuur ingericht.</Text>
+              <Point title="Hypotheekrecht via de notaris en het Kadaster.">
+                De notaris legt de hypotheek vast in een akte en schrijft die in bij het Kadaster, als 1e of opvolgend
+                hypotheekrecht. De geldverstrekker heeft daarmee dezelfde zekerheid als een bank.
+              </Point>
+              <Point title="Betalingen via een onafhankelijke Stichting.">
+                Rente en aflossing betaalt u aan de Stichting. Er gaat nooit geld rechtstreeks tussen u en de
+                investeerder.
+              </Point>
+              <Point title="Beoordeling vooraf.">
+                Pas als een aanvraag voldoet aan onze criteria voor onderpand, betaalbaarheid en exit, leggen wij hem
+                voor aan investeerders. Wij controleren de betrokkenen ook in de openbare registers, zoals de
+                sanctielijsten en het insolventieregister.
+              </Point>
+              <Point title="Eén termsheet voor beide partijen.">
+                Hoofdsom, rente, looptijd, zekerheden, kosten en voorwaarden staan op papier voordat u tekent. De
+                investeerder ziet hetzelfde document. Er zit geen tweede versie achter.
+              </Point>
+            </>
+          ),
+        }}
+      />
 
-      <ArticleSection id="zekerheid" title="Hoe de zekerheid is geregeld">
-        <p>Veiligheid voor alle betrokkenen is een voorwaarde, geen bijzaak. Zo is de structuur ingericht.</p>
-        <DefinitionList items={zekerheid} />
-      </ArticleSection>
-
-      <ArticleSection id="vergelijking" title="Via Lange & Partners of onderling geregeld">
-        <p>
+      <PageSection id="vergelijking" heading="Via Lange & Partners of onderling geregeld">
+        <Text className="mt-6 max-w-3xl">
           Wie "onderhandse hypotheek" zoekt, denkt soms aan een lening van familie of bekenden. Dat is iets anders dan
-          wat wij doen. De verschillen op een rij.
-        </p>
-        <DataTable
-          head={['', 'Via Lange & Partners', 'Onderling, bijvoorbeeld met familie']}
-          rows={[
-            ['Geldverstrekker', 'Een investeerder uit ons netwerk, die u niet hoeft te kennen', 'Iemand uit uw eigen kring'],
-            ['Beoordeling', 'Onderpand, betaalbaarheid en exit, plus controle in de openbare registers', 'Geen. Partijen bepalen zelf'],
-            ['Vastlegging', 'Termsheet, leningsovereenkomst en hypotheekakte bij de notaris', 'Leningsovereenkomst. Een hypotheekrecht vereist ook hier een notariële akte'],
-            ['Betalingen', 'Via een onafhankelijke Stichting', 'Rechtstreeks tussen partijen'],
-            ['Rente', 'Vanaf 7% per jaar, afhankelijk van LTV, type vastgoed en 1e of opvolgend hypotheekrecht', 'Vrij af te spreken. Voor de fiscus moet de rente zakelijk zijn'],
-            ['Aanspreekpunt', 'Lange & Partners, van aanvraag tot aflossing', 'De geldverstrekker zelf'],
-          ]}
-        />
-        <Note>
+          wat wij doen.
+        </Text>
+        <TopicGrid items={vergelijking} columns={2} />
+        <Text className="mt-8 max-w-3xl">
           Een lening binnen de familie met een hypotheekrecht kan rechtstreeks via een notaris. De fiscale kant (zakelijke
           rente, eventuele schenking) bespreekt u met uw fiscalist. Wij bemiddelen alleen financieringen van investeerders
           uit ons eigen netwerk.
-        </Note>
-      </ArticleSection>
+        </Text>
+      </PageSection>
 
-      <ArticleSection id="situaties" title="Voor welke situaties">
-        <p>Een onderhandse hypotheek past bij situaties waarin de bank geen passende financiering kan of wil bieden.</p>
-        <DefinitionList items={situaties} />
-      </ArticleSection>
-
-
-
-
-      <ArticleSection id="investeerder" title="Bent u vermogend particulier en overweegt u te investeren?">
-        <p>
+      <PageSection id="investeerder" heading="Bent u vermogend particulier en overweegt u te investeren?">
+        <Text className="mt-6 max-w-3xl">
           De andere kant van een onderhandse hypotheek is de investeerder. Dat is een vermogend particulier die een lening
           financiert met een hypotheekrecht op vastgoed als zekerheid, tegen een rendement vanaf 6,5% per jaar. Lees hoe
           dat werkt op de pagina{' '}
-          <Link href="/voor-investeerders" className="font-medium underline underline-offset-2">
+          <Link href="/voor-investeerders" className="text-[#311e86] font-medium hover:underline">
             voor investeerders
           </Link>
           .
-        </p>
-      </ArticleSection>
+        </Text>
+      </PageSection>
     </SituationPage>
   )
 }

@@ -1,8 +1,19 @@
 import type { Metadata } from 'next'
 import { SituationPage } from '@/components/product/situation-page'
-import { ArticleSection, Note } from '@/components/product/article-layout'
-import { DataTable, DefinitionList } from '@/components/product/content-blocks'
+import { MoreLink, PageSection, Text, TopicGrid, TwoColumns } from '@/components/product/page-blocks'
+import type { Topic } from '@/components/product/page-blocks'
+import { PAGINAS } from '@/lib/product-content'
 import { pageMetadata } from '@/lib/seo'
+
+// "Tweede hypotheek", a situation page in the short set-up of 30 November
+// 2026. Every sentence comes from the page as it was. Cut: the sentence that
+// said what the page holds, the sentence on the termsheet (on the product
+// page), the worked example with made-up figures (the article on the LTV
+// explains it, and the page now links to it), and of "Waarom de bank afwijst"
+// the two reasons that are the subject of other situation pages (inkomen,
+// drie jaar jaarcijfers). The two that are about a second mortgage stayed, as
+// sentences. The sentence on the looptijd stayed: "looptijd tweede hypotheek"
+// is a search term of this page.
 
 export const metadata: Metadata = pageMetadata({
   path: "/tweede-hypotheek-ondernemer",
@@ -11,45 +22,26 @@ export const metadata: Metadata = pageMetadata({
   description: "Overwaarde in uw bedrijfspand of beleggingspand benutten? Een tweede hypotheek zonder bank vanaf €200.000, beoordeeld op betaalbaarheid, onderpand en exit.",
 })
 
-const waarvoor = [
+const waarvoor: Topic[] = [
   {
-    term: 'Liquiditeit voor uw bedrijf of een investering',
+    title: 'Liquiditeit voor uw bedrijf of een investering',
     text: 'Werkkapitaal, een overname of een investering in de onderneming, zonder dat u uw woning of pand hoeft te verkopen.',
   },
   {
-    term: 'Een verbouwing of uitbreiding',
+    title: 'Een verbouwing of uitbreiding',
     text: 'Financiering van een verbouwing van uw woning, beleggingspand of bedrijfspand, als de bank de hypotheek niet wil verhogen.',
   },
   {
-    term: 'Overbrugging bij de aankoop van nieuw vastgoed',
+    title: 'Overbrugging bij de aankoop van nieuw vastgoed',
     text: 'De overwaarde in uw huidige pand als zekerheid voor de aankoop van het volgende, totdat de verkoop of de definitieve financiering rond is.',
   },
   {
-    term: 'Herfinanciering van een dure lening',
+    title: 'Herfinanciering van een dure lening',
     text: 'Een ongedekte zakelijke lening of een krediet met een hoge rente vervangen door een lening met vastgoed als zekerheid.',
   },
   {
-    term: 'Aankoop van een tweede pand of beleggingsobject',
+    title: 'Aankoop van een tweede pand of beleggingsobject',
     text: 'De overwaarde in het ene pand inzetten als eigen inbreng of als extra zekerheid voor het volgende.',
-  },
-]
-
-const bank = [
-  {
-    term: 'Het inkomen past niet in de norm',
-    text: 'De bank rekent met het gemiddelde ondernemersinkomen van drie jaar. Wisselende inkomsten of een investeringsjaar drukken dat gemiddelde.',
-  },
-  {
-    term: 'Minder dan drie jaar jaarcijfers',
-    text: 'Zonder drie afgesloten boekjaren kan de bank de inkomenstoets niet maken.',
-  },
-  {
-    term: 'Bestaande schulden en de eerste hypotheek',
-    text: 'Box 3-schulden, zakelijke verplichtingen en de bestaande hypotheek wegen mee in de bancaire toets en beperken de ruimte.',
-  },
-  {
-    term: 'Verlies of betalingsregelingen',
-    text: 'Een verliesjaar of een lopende betalingsregeling leidt bij de bank regelmatig tot een afwijzing. Wij beoordelen dit per situatie, in samenhang met het onderpand en de exit.',
   },
 ]
 
@@ -73,65 +65,55 @@ export default function TweedeHypotheekOndernemerPage() {
       title="Tweede hypotheek voor ondernemers en beleggers"
       intro="Overwaarde in uw woning of beleggingspand benutten zonder de bestaande bankhypotheek aan te passen. Een lening met een 2e hypotheekrecht, beoordeeld op betaalbaarheid, onderpand en exit in plaats van langs de norm van de bank. Van €200.000 tot €5.000.000, 6 tot 60 maanden."
       image={{ src: '/images/bericht-3-haarlem.jpg', alt: 'De Grote Markt in Haarlem', position: 'center 45%' }}
-      lead={
-        <>
-          Een tweede hypotheek maakt het mogelijk om de overwaarde in uw vastgoed te gebruiken zonder te verkopen en
-          zonder uw bestaande hypotheek open te breken. Voor ondernemers zijn de redenen divers. De bank werkt vaak niet
-          mee. Op deze pagina leest u hoe het werkt, hoeveel u kunt lenen en wat de voorwaarden zijn.
-        </>
-      }
       faq={faq}
     >
-      <ArticleSection id="wat" title="Wat is een tweede hypotheek?">
-        <p>
-          Een tweede hypotheek is een lening met een 2e hypotheekrecht. Dat wordt bij het Kadaster ingeschreven
-          achter de hypotheek van uw bank, die gewoon blijft doorlopen. U gebruikt de overwaarde, het verschil
-          tussen de marktwaarde van het pand en de eventuele hypotheekschuld, als zekerheid voor de nieuwe lening.
-        </p>
-        <p>
-          Bij Lange &amp; Partners komt het geld van een particuliere investeerder. Wij beoordelen de aanvraag, leggen de
-          afspraken vast in een termsheet en brengen de financiering onder bij een van onze investeerders. De looptijd is
-          6 tot 60 maanden. Aan het einde lost u af uit verkoop, uit een verhoging van de eerste hypotheek bij de bank of
-          uit eigen middelen.
-        </p>
-      </ArticleSection>
+      <TwoColumns
+        left={{
+          id: 'wat',
+          heading: 'Wat is een tweede hypotheek?',
+          children: (
+            <>
+              <Text>
+                Een tweede hypotheek is een lening met een 2e hypotheekrecht. Dat wordt bij het Kadaster ingeschreven
+                achter de hypotheek van uw bank, die gewoon blijft doorlopen. U gebruikt de overwaarde, het verschil
+                tussen de marktwaarde van het pand en de eventuele hypotheekschuld, als zekerheid voor de nieuwe lening.
+              </Text>
+              <Text>
+                Bij Lange &amp; Partners komt het geld van een particuliere investeerder. De looptijd is 6 tot 60
+                maanden. Aan het einde lost u af uit verkoop, uit een verhoging van de eerste hypotheek bij de bank of
+                uit eigen middelen.
+              </Text>
+              <Text>
+                De bank werkt vaak niet mee. Box 3-schulden, zakelijke verplichtingen en de bestaande hypotheek wegen mee
+                in de bancaire toets en beperken de ruimte. Een verliesjaar of een lopende betalingsregeling leidt bij de
+                bank regelmatig tot een afwijzing. Wij beoordelen dit per situatie, in samenhang met het onderpand en de
+                exit.
+              </Text>
+            </>
+          ),
+        }}
+        right={{
+          id: 'hoeveel',
+          heading: 'Hoeveel kunt u lenen? De LTV telt alles mee',
+          children: (
+            <>
+              <Text>
+                Bij een tweede hypotheek telt niet alleen de nieuwe lening, maar alles wat vóór ons in het Kadaster
+                staat. De loan-to-value berekenen wij over de totale schuld op het pand, dus de bestaande hypotheek plus
+                de tweede hypotheek, gedeeld door de marktwaarde. Die totale schuld blijft doorgaans binnen 70%,
+                maximaal 75%.
+              </Text>
+              <p>
+                <MoreLink href={PAGINAS.ltv.href} label="Het bericht over de tweede hypotheek en de LTV" />
+              </p>
+            </>
+          ),
+        }}
+      />
 
-      <ArticleSection id="waarvoor" title="Waarvoor ondernemers een tweede hypotheek gebruiken">
-        <DefinitionList items={waarvoor} />
-      </ArticleSection>
-
-      <ArticleSection id="hoeveel" title="Hoeveel kunt u lenen? De LTV telt alles mee">
-        <p>
-          Bij een tweede hypotheek telt niet alleen de nieuwe lening, maar alles wat vóór ons in het Kadaster staat. De
-          loan-to-value berekenen wij over de totale schuld op het pand, dus de bestaande hypotheek plus de tweede hypotheek,
-          gedeeld door de marktwaarde. Die totale schuld blijft doorgaans binnen 70%, maximaal 75%.
-        </p>
-        <DataTable
-          alignLast="right"
-          rows={[
-            ['Marktwaarde volgens taxatie', '€1.000.000'],
-            ['Maximale totale schuld bij 70% loan-to-value', '€700.000'],
-            ['Bestaande bankhypotheek, 1e hypotheekrecht', '€400.000'],
-            ['Ruimte voor een tweede hypotheek', '€300.000'],
-            ['Loan-to-value na financiering', '70%'],
-          ]}
-        />
-        <Note>
-          Fictief voorbeeld. Dezelfde lening van €300.000 is op zichzelf 30% van de waarde, maar inclusief de bestaande
-          hypotheek 70%. Dat laatste is de LTV die telt. Lees meer in het bericht over de tweede hypotheek en de LTV.
-        </Note>
-      </ArticleSection>
-
-      <ArticleSection id="bank" title="Waarom de bank afwijst">
-        <p>
-          Banken hanteren vaste normen die voor ondernemers vaak ongunstig uitpakken, ook als de situatie in werkelijkheid
-          solide is.
-        </p>
-        <DefinitionList items={bank} />
-      </ArticleSection>
-
-
-
+      <PageSection id="waarvoor" heading="Waarvoor ondernemers een tweede hypotheek gebruiken">
+        <TopicGrid items={waarvoor} />
+      </PageSection>
     </SituationPage>
   )
 }

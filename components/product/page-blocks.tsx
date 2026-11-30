@@ -4,15 +4,19 @@ import Link from 'next/link'
 import { SectionHeading } from '@/components/section-heading'
 
 // The blocks of the pages in the short set-up of 30 November 2026: the two
-// product pages ("Voor leningnemers", "Voor investeerders") and the overview
-// of the cases ("Casussen").
+// product pages ("Voor leningnemers", "Voor investeerders"), the overview of
+// the cases ("Casussen"), the overview of the situations and the eight
+// situation pages.
 //
 // Olivier, 30 November 2026: the two pages must be far more minimal, like the
 // home page is now. They held a lot of information, some of it twice, and he
 // did not like the tables. So these blocks follow the home page: white
 // sections that open with the orange bar and a serif heading, text beside a
 // photograph, one purple button. No tables, no side column, no boxes.
-// Later that day he asked for the cases page "op dezelfde manier".
+// Later that day he asked for the cases page "op dezelfde manier", and then
+// for every page that is not in the menu: it stays so that it is found through
+// its search terms, it goes into the situation itself, nothing twice and
+// nothing around it.
 //
 // Rules for a page built from these blocks:
 //   - every fact stands on the page once. Figures go in the FactGrid, the
@@ -23,8 +27,11 @@ import { SectionHeading } from '@/components/section-heading'
 //     (h2) only. Everything else, the figures and the step numbers
 //     included, is in the text font, as on the rest of the site (Olivier,
 //     27 October and 30 November 2026);
-//   - the situation pages and the single cases still use the older blocks
-//     (article-layout, content-blocks, aside-panels).
+//   - a situation page says what is different in that situation. What holds
+//     for every loan (rate, costs, the steps) is on the product page and is
+//     not repeated: the page links to it.
+//   - the single cases still use the older blocks (article-layout,
+//     content-blocks, aside-panels).
 
 /** The page width and side margin of the home page; 20 px on a phone, like the page head. */
 const CONTAINER = 'max-w-screen-2xl mx-auto px-5 md:px-4'
@@ -187,8 +194,10 @@ export interface Step {
 }
 
 export function StepRow({ items }: { items: Step[] }) {
+  // Four steps stand in one row of four, five in a row of five on a wide screen.
+  const columns = items.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3 xl:grid-cols-5'
   return (
-    <ol className="grid gap-x-10 gap-y-6 sm:gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 mt-10 list-none p-0">
+    <ol className={`grid gap-x-10 gap-y-6 sm:gap-y-8 sm:grid-cols-2 ${columns} mt-10 list-none p-0`}>
       {items.map((s, i) => (
         <li key={s.title} className="grid grid-cols-[2rem_minmax(0,1fr)] sm:block border-t border-[#1e3a5f]/20 pt-4">
           {/* Same size and line height as the title, so on a phone the two stand on one line. */}
@@ -205,27 +214,54 @@ export function StepRow({ items }: { items: Step[] }) {
   )
 }
 
-/* ── A list of stories to read on: a headed link, two lines of text and a few figures ──
-   For the overview of the cases. Rows between thin lines, no boxes and no
-   photographs, so all of them fit on about one screen. The title is the link. */
+/* ── A few subjects side by side: a short title and what there is to say about it ──
+   Takes the place of the lists of terms and of the tables with two columns of
+   the earlier set-up. Each subject under a thin line, like a step without its
+   number. With two columns it sets two things beside each other. */
+
+export interface Topic {
+  title: string
+  /** One paragraph as a string, or several as elements. */
+  text: ReactNode
+}
+
+export function TopicGrid({ items, columns = 3 }: { items: Topic[]; columns?: 2 | 3 | 4 }) {
+  const cols = columns === 2 ? 'md:grid-cols-2' : columns === 4 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2 lg:grid-cols-3'
+  return (
+    <ul className={`grid gap-x-10 gap-y-7 ${cols} mt-8 list-none p-0`}>
+      {items.map((t) => (
+        <li key={t.title} className="border-t border-[#1e3a5f]/20 pt-4">
+          <h3 className="text-[15px] leading-6 font-semibold text-[#1e3a5f]">{t.title}</h3>
+          {typeof t.text === 'string' ? <p className={`${TEXT} mt-1.5`}>{t.text}</p> : <div className="mt-1.5 space-y-3">{t.text}</div>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/* ── A list of pages to read on: a headed link, two lines of text and a few figures ──
+   For the overviews of the cases and of the situations. Rows between thin
+   lines, no boxes and no photographs, so all of them fit on about one screen.
+   The title is the link. */
 
 export interface Story {
   href: string
   title: string
   text: string
   /** Two or three short figures, shown beside the text on a wide screen. */
-  facts: { label: string; value: string }[]
+  facts?: { label: string; value: string }[]
 }
 
-export function StoryList({ items }: { items: Story[] }) {
+export function StoryList({ items, columns = 1 }: { items: Story[]; columns?: 1 | 2 }) {
   return (
     <section className="bg-white pt-8 md:pt-12 pb-2 md:pb-4">
       <div className={CONTAINER}>
-        <ul className="list-none m-0 p-0 border-b border-[#1e3a5f]/20">
+        {/* Two columns only for rows without figures (the situations): a title and one line each. */}
+        <ul className={`list-none m-0 p-0 border-b border-[#1e3a5f]/20 ${columns === 2 ? 'grid md:grid-cols-2 md:gap-x-12' : ''}`}>
           {items.map((s) => (
             <li
               key={s.href}
-              className="border-t border-[#1e3a5f]/20 py-7 md:py-8 grid gap-y-5 lg:grid-cols-2 lg:gap-x-12"
+              className={`border-t border-[#1e3a5f]/20 py-7 md:py-8 ${s.facts ? 'grid gap-y-5 lg:grid-cols-2 lg:gap-x-12' : ''}`}
             >
               <div>
                 {/* text-balance: a title that runs over two lines breaks in two even halves, not with one word left over. */}
@@ -237,14 +273,16 @@ export function StoryList({ items }: { items: Story[] }) {
                 <p className={`${TEXT} mt-2 max-w-[68ch]`}>{s.text}</p>
               </div>
               {/* Three equal columns, so the figures of all rows stand under each other. Below the wide layout they stay together at the left. */}
-              <dl className="grid grid-cols-3 gap-x-3 max-w-[24rem] lg:max-w-none lg:gap-x-8 lg:pt-1">
-                {s.facts.map((f) => (
-                  <div key={f.label}>
-                    <dt className="text-[13px] text-gray-500 whitespace-nowrap">{f.label}</dt>
-                    <dd className="text-[15px] font-semibold text-[#1e3a5f] mt-1 whitespace-nowrap">{f.value}</dd>
-                  </div>
-                ))}
-              </dl>
+              {s.facts && (
+                <dl className="grid grid-cols-3 gap-x-3 max-w-[24rem] lg:max-w-none lg:gap-x-8 lg:pt-1">
+                  {s.facts.map((f) => (
+                    <div key={f.label}>
+                      <dt className="text-[13px] text-gray-500 whitespace-nowrap">{f.label}</dt>
+                      <dd className="text-[15px] font-semibold text-[#1e3a5f] mt-1 whitespace-nowrap">{f.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
             </li>
           ))}
         </ul>
@@ -273,8 +311,8 @@ function FaqAccordion({ items }: { items: { vraag: string; antwoord: string }[] 
   )
 }
 
-/** The closing of the home page: a heading, the telephone number and one button. */
-function ContactBlock({ heading, action, more }: { heading: string; action: Action; more?: Action }) {
+/** The closing of the home page: a heading, the telephone number and one button. Beside the button two or three quiet links at most. */
+function ContactBlock({ heading, action, more = [] }: { heading: string; action: Action; more?: Action[] }) {
   return (
     <>
       <SectionHeading>{heading}</SectionHeading>
@@ -286,7 +324,9 @@ function ContactBlock({ heading, action, more }: { heading: string; action: Acti
       </p>
       <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
         <PillLink {...action} />
-        {more && <MoreLink {...more} />}
+        {more.map((m) => (
+          <MoreLink key={m.href} {...m} />
+        ))}
       </div>
     </>
   )
@@ -301,7 +341,7 @@ export function FaqAndContact({
   contact,
 }: {
   faq: { vraag: string; antwoord: string }[]
-  contact: { heading: string; action: Action }
+  contact: { heading: string; action: Action; more?: Action[] }
 }) {
   return (
     <section className="bg-white py-14 md:py-20">
@@ -312,7 +352,7 @@ export function FaqAndContact({
             <FaqAccordion items={faq} />
           </div>
           <div id="contact" className="scroll-mt-6">
-            <ContactBlock heading={contact.heading} action={contact.action} />
+            <ContactBlock heading={contact.heading} action={contact.action} more={contact.more} />
           </div>
         </div>
       </div>
@@ -321,7 +361,7 @@ export function FaqAndContact({
 }
 
 /** The last block of a page without questions: the closing of the home page by itself. */
-export function ClosingContact({ heading, action, more }: { heading: string; action: Action; more?: Action }) {
+export function ClosingContact({ heading, action, more }: { heading: string; action: Action; more?: Action[] }) {
   return (
     <section id="contact" className="bg-white py-14 md:py-20 scroll-mt-6">
       <div className={CONTAINER}>

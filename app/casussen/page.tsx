@@ -65,7 +65,7 @@ export default function CasussenPage() {
         <ClosingContact
           heading="Zelf een situatie voorleggen?"
           action={{ href: '/financieringsaanvraag', label: 'Aanvraag indienen' }}
-          more={{ href: `${BORROWER_PAGE.href}#voorwaarden`, label: 'Voorwaarden en kosten' }}
+          more={[{ href: `${BORROWER_PAGE.href}#voorwaarden`, label: 'Voorwaarden en kosten' }]}
         />
       </main>
       <Footer />

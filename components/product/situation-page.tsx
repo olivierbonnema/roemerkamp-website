@@ -1,53 +1,45 @@
 import type { ReactNode } from 'react'
-import Link from 'next/link'
 import { Header } from '@/components/header'
 import { Footer } from '@/components/footer'
 import { BreadcrumbSchema } from '@/components/breadcrumb-schema'
 import { FaqSchema } from '@/components/faq-schema'
 import { PageHero } from '@/components/product/page-hero'
-import { ArticleLayout, ArticleSection, Lead } from '@/components/product/article-layout'
-import { KeyFacts } from '@/components/product/aside-panels'
-import { FaqList, RelatedList } from '@/components/product/content-blocks'
-import { ContactSection } from '@/components/product/contact-section'
-import { BORROWER_PAGE, SITUATION_PAGES } from '@/lib/site-nav'
-import { CONTACT_FOTO, CONTACT_TEKST, BEDRAG, LOOPTIJD, LTV, RENTE, DOORLOOPTIJD } from '@/lib/product-content'
+import { FaqAndContact } from '@/components/product/page-blocks'
+import { BORROWER_PAGE } from '@/lib/site-nav'
 import type { FaqItem } from '@/lib/product-content'
 
 interface SituationPageProps {
-  /** Pad van de pagina, bijvoorbeeld '/dga-hypotheek'. */
+  /** Path of the page, for example '/dga-hypotheek'. */
   href: string
-  /** Naam in het kruimelpad. */
+  /** Name in the breadcrumb data for search engines. */
   breadcrumb: string
   title: string
   intro: string
   image: { src: string; alt: string; position?: string }
-  lead: ReactNode
+  /** Only questions the page itself does not answer (rule of 19 November 2026). */
   faq: FaqItem[]
+  /** The sections of the page, built from components/product/page-blocks.tsx. */
   children: ReactNode
 }
 
-/** Het vaste blok "Zo werkt het" in de zijkolom van elke situatiepagina. */
-const ZO_WERKT_HET = [
-  { label: 'Product', value: 'Tijdelijke lening met hypotheekrecht op vastgoed in Nederland' },
-  { label: 'Bedrag', value: BEDRAG },
-  { label: 'Looptijd', value: LOOPTIJD },
-  { label: 'Loan-to-value', value: LTV },
-  { label: 'Rente', value: RENTE },
-  { label: 'Doorlooptijd', value: DOORLOOPTIJD },
-]
-
 /**
- * Opbouw van een situatiepagina: dezelfde kop en leeskolom als de productpagina,
- * maar alleen met wat de situatie anders maakt. Voorwaarden, kosten, stappen en
- * de algemene FAQ staan op de productpagina; de zijkolom verwijst daarnaar.
+ * The frame of a situation page since 30 November 2026.
+ *
+ * The situation pages are not in the menu (Olivier, 26 November 2026). They
+ * are there to be found through a search engine, and the footer and
+ * /situaties link to them. Olivier, 30 November 2026: such a page goes into
+ * its situation, without double information and without everything around
+ * it. So: the page head, the sections the page brings, the questions beside
+ * the telephone number. Gone are the side column with the key figures of the
+ * product, the box that points to the product page, the list of the other
+ * situations and the contact form. The conditions and the costs are one click
+ * away, on the button in the page head.
+ *
+ * What stays for search engines: the title, the description and the h1 of each
+ * page (agreed on 3 November 2026), its headings, the breadcrumb data and the
+ * FAQ data.
  */
-export function SituationPage({ href, breadcrumb, title, intro, image, lead, faq, children }: SituationPageProps) {
-  const others = SITUATION_PAGES.filter((p) => p.href !== href).map((p) => ({
-    href: p.href,
-    title: p.label,
-    text: p.description,
-  }))
-
+export function SituationPage({ href, breadcrumb, title, intro, image, faq, children }: SituationPageProps) {
   return (
     <>
       <BreadcrumbSchema items={[{ name: 'Situaties', href: '/situaties' }, { name: breadcrumb, href }]} />
@@ -63,42 +55,24 @@ export function SituationPage({ href, breadcrumb, title, intro, image, lead, faq
           ]}
           image={image}
           primary={{ href: '/financieringsaanvraag', label: 'Aanvraag indienen' }}
-          secondary={{ href: BORROWER_PAGE.href, label: 'Voorwaarden en kosten' }}
+          secondary={{ href: `${BORROWER_PAGE.href}#voorwaarden`, label: 'Voorwaarden en kosten' }}
+          wide
+          hideBreadcrumbs
         />
 
-        <ArticleLayout
-          aside={
-            <>
-              <KeyFacts title="Zo werkt het" items={ZO_WERKT_HET} />
-              <div className="bg-gray-50 px-6 py-5">
-                <h3 className="text-lg font-semibold text-[#1e3a5f] mb-1">Eén product, meerdere situaties</h3>
-                <p className="text-[15px] leading-relaxed text-[#2a2f3a] mb-4">
-                  Wat hier staat, is wat deze situatie anders maakt. De voorwaarden, de kosten en de
-                  aanvraagstappen staan op de productpagina.
-                </p>
-                <Link
-                  href={BORROWER_PAGE.href}
-                  className="block text-center border border-[#1e3a5f] text-[#1e3a5f] hover:border-[#311e86] hover:text-[#311e86] bg-white px-6 py-3 text-sm font-medium rounded-full transition-colors"
-                >
-                  Naar vastgoedfinanciering zonder bank
-                </Link>
-              </div>
-            </>
-          }
-        >
-          <Lead>{lead}</Lead>
-          {children}
-          {faq.length > 0 && (
-            <ArticleSection id="faq" title="Veelgestelde vragen">
-              <FaqList items={faq} />
-            </ArticleSection>
-          )}
-          <ArticleSection id="andere" title="Andere situaties">
-            <RelatedList items={others} />
-          </ArticleSection>
-        </ArticleLayout>
+        {children}
 
-        <ContactSection text={CONTACT_TEKST} image={CONTACT_FOTO} />
+        <FaqAndContact
+          faq={faq}
+          contact={{
+            heading: 'Meer weten?',
+            action: { href: '/financieringsaanvraag', label: 'Aanvraag indienen' },
+            more: [
+              { href: '/casussen', label: 'Casussen uit de praktijk' },
+              { href: '/situaties', label: 'Alle situaties' },
+            ],
+          }}
+        />
       </main>
       <Footer />
     </>
