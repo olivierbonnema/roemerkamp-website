@@ -184,6 +184,35 @@ export function TwoColumns({ left, right }: { left: Column; right: Column }) {
   )
 }
 
+/* ── Headed parts under each other: the story of a case ──
+   Olivier, 30 November 2026: side by side the parts of a case were hard to
+   read. They must stand under each other, neatly, as one whole. So each part
+   is a row between thin lines, like the rows of the overview: its heading at
+   the left, its text beside it. On a wide screen the text starts where the
+   second column of the FactGrid above it starts, so the figures and the story
+   stand on one grid. Below that width the heading stands above its text. */
+
+export function Parts({ items }: { items: Column[] }) {
+  return (
+    <section className="bg-white pb-14 md:pb-20">
+      <div className={CONTAINER}>
+        <div className="border-b border-[#1e3a5f]/20">
+          {items.map((p) => (
+            <div
+              key={p.heading}
+              id={p.id}
+              className="scroll-mt-6 border-t border-[#1e3a5f]/20 py-8 md:py-10 grid gap-y-4 lg:grid-cols-3 lg:gap-x-12"
+            >
+              <h2 className="text-xl font-serif font-semibold leading-snug text-balance text-[#311e86]">{p.heading}</h2>
+              <div className="lg:col-span-2 space-y-4 max-w-3xl">{p.children}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 /* ── The steps of a process, in the order they happen ── */
 
 export interface Step {

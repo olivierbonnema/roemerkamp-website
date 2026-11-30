@@ -4,7 +4,7 @@ import { Header } from '@/components/header'
 import { Footer } from '@/components/footer'
 import { BreadcrumbSchema } from '@/components/breadcrumb-schema'
 import { PageHero } from '@/components/product/page-hero'
-import { ClosingContact, FactGrid, PageSection, Point, Text, TwoColumns } from '@/components/product/page-blocks'
+import { ClosingContact, FactGrid, PageSection, Parts, Point, Text } from '@/components/product/page-blocks'
 import type { Fact } from '@/components/product/page-blocks'
 import { CASUS_SLUGS, getCasus } from '@/lib/casussen'
 import { BORROWER_PAGE } from '@/lib/site-nav'
@@ -15,7 +15,9 @@ import { pageMetadata } from '@/lib/seo'
 // without everything around it).
 //
 // The story is unchanged: De aanleiding, De beoordeling, De financiering and
-// what the case shows. Around it went: the summary a second time under the
+// what the case shows. Its parts stand under each other, each a row with its
+// heading at the left (Olivier, 30 November 2026, 16:19: side by side they
+// were hard to read; the key figures at the top were good). Around it went: the summary a second time under the
 // page head, the side column (the key figures are now the grid at the top,
 // the note on anonymising one sentence under it), the box "Kort gezegd", the
 // list of four other cases, the two buttons in the page head and the contact
@@ -80,44 +82,33 @@ export default async function CasusPage({ params }: { params: Promise<{ slug: st
           </Text>
         </PageSection>
 
-        <TwoColumns
-          left={{
-            id: 'aanleiding',
-            heading: 'De aanleiding',
-            children: casus.aanleiding.map((t, i) => <Text key={i}>{t}</Text>),
-          }}
-          right={{
-            id: 'beoordeling',
-            heading: 'De beoordeling',
-            // The one place where a label ends on a colon (Olivier, 3 November 2026).
-            children: casus.beoordeling.map((punt) => (
-              <Point key={punt.kop} title={`${punt.kop}:`}>
-                {punt.tekst}
-              </Point>
-            )),
-          }}
-        />
-
-        <TwoColumns
-          left={{
-            id: 'oplossing',
-            heading: 'De financiering',
-            children: casus.oplossing.map((t, i) => <Text key={i}>{t}</Text>),
-          }}
-          right={{
-            id: 'les',
-            heading: casus.afloop ? 'De afloop' : 'Wat deze casus laat zien',
-            children: casus.afloop ? (
-              <>
-                {casus.afloop.map((t, i) => (
-                  <Text key={i}>{t}</Text>
-                ))}
-                <Point title="Wat deze casus laat zien.">{casus.les}</Point>
-              </>
-            ) : (
-              <Text>{casus.les}</Text>
-            ),
-          }}
+        <Parts
+          items={[
+            {
+              id: 'aanleiding',
+              heading: 'De aanleiding',
+              children: casus.aanleiding.map((t, i) => <Text key={i}>{t}</Text>),
+            },
+            {
+              id: 'beoordeling',
+              heading: 'De beoordeling',
+              // The one place where a label ends on a colon (Olivier, 3 November 2026).
+              children: casus.beoordeling.map((punt) => (
+                <Point key={punt.kop} title={`${punt.kop}:`}>
+                  {punt.tekst}
+                </Point>
+              )),
+            },
+            {
+              id: 'oplossing',
+              heading: 'De financiering',
+              children: casus.oplossing.map((t, i) => <Text key={i}>{t}</Text>),
+            },
+            ...(casus.afloop
+              ? [{ id: 'afloop', heading: 'De afloop', children: casus.afloop.map((t, i) => <Text key={i}>{t}</Text>) }]
+              : []),
+            { id: 'les', heading: 'Wat deze casus laat zien', children: <Text>{casus.les}</Text> },
+          ]}
         />
 
         <ClosingContact
