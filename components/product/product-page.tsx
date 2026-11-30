@@ -4,22 +4,7 @@ import { Footer } from '@/components/footer'
 import { BreadcrumbSchema } from '@/components/breadcrumb-schema'
 import { FaqSchema } from '@/components/faq-schema'
 import { PageHero } from '@/components/product/page-hero'
-import { ArticleLayout, ArticleSection, Lead } from '@/components/product/article-layout'
-import { KeyFacts, OnThisPage } from '@/components/product/aside-panels'
-import { FaqList, RelatedList } from '@/components/product/content-blocks'
-import { ContactSection } from '@/components/product/contact-section'
-import { CONTACT_FOTO, CONTACT_TEKST } from '@/lib/product-content'
-import type { FaqItem, KeyFact, RelatedItem } from '@/lib/product-content'
-
-interface TocItem {
-  id: string
-  label: string
-}
-
-interface Crumb {
-  label: string
-  href: string
-}
+import type { FaqItem } from '@/lib/product-content'
 
 interface Cta {
   href: string
@@ -27,86 +12,38 @@ interface Cta {
 }
 
 interface ProductPageProps {
-  /** Pad van de pagina, bijvoorbeeld '/vastgoedfinanciering-zonder-bank'. */
+  /** Path of the page, for example '/vastgoedfinanciering-zonder-bank'. */
   href: string
-  /** Naam in het kruimelpad en in de BreadcrumbSchema. */
+  /** Name in the breadcrumb data for search engines. */
   breadcrumb: string
-  /** Eventuele tussenliggende kruimels (zonder Home en zonder de pagina zelf). */
-  parents?: Crumb[]
   title: string
+  /** One or two sentences under the title. The figures do not belong here: they are in the FactGrid. */
   intro: string
   image: { src: string; alt: string; position?: string }
-  primary?: Cta
+  primary: Cta
   secondary?: Cta
-  kerngegevens: KeyFact[]
-  kerngegevensTitel?: string
-  /** Inhoudsopgave; de secties FAQ en Verwant worden automatisch toegevoegd. */
-  inhoud: TocItem[]
-  lead: ReactNode
+  /** The questions the page shows in its FaqAccordion, for the FAQ data for search engines. */
   faq: FaqItem[]
-  verwant: RelatedItem[]
-  verwantTitel?: string
-  contactTitel?: string
-  contactTekst?: string
+  /** The sections of the page, built from components/product/page-blocks.tsx. */
   children: ReactNode
 }
 
 /**
- * Vaste opbouw van een productpagina: kop met foto, leeskolom met secties,
- * zijkolom met kerngegevens en inhoudsopgave, FAQ, verwante pagina's en het
- * contactblok. De pagina zelf levert alleen de inhoud van de secties.
+ * The frame of a product page since 30 November 2026: the site head, the dark
+ * page head with a photograph, the sections the page brings, the site foot.
+ * As wide as the home page and without the visible "Home / ..." line (Olivier,
+ * 26 November 2026). The side column, the contents list and the contact form
+ * of the earlier set-up are gone (Olivier, 30 November 2026).
  */
-export function ProductPage({
-  href,
-  breadcrumb,
-  parents = [],
-  title,
-  intro,
-  image,
-  primary = { href: '/financieringsaanvraag', label: 'Aanvraag indienen' },
-  secondary = { href: '#contact', label: 'Stel een vraag' },
-  kerngegevens,
-  kerngegevensTitel = 'Kerngegevens',
-  inhoud,
-  lead,
-  faq,
-  verwant,
-  verwantTitel = 'Meer lezen',
-  contactTitel,
-  contactTekst = CONTACT_TEKST,
-  children,
-}: ProductPageProps) {
-  const toc: TocItem[] = [...inhoud, { id: 'faq', label: 'Veelgestelde vragen' }]
-  const crumbs: Crumb[] = [...parents, { label: breadcrumb, href }]
+export function ProductPage({ href, breadcrumb, title, intro, image, primary, secondary, faq, children }: ProductPageProps) {
   return (
     <>
-      <BreadcrumbSchema items={crumbs.map((c) => ({ name: c.label, href: c.href }))} />
-      <FaqSchema items={faq} />
+      <BreadcrumbSchema items={[{ name: breadcrumb, href }]} />
+      {faq.length > 0 && <FaqSchema items={faq} />}
       <Header />
       <main>
-        {/* As wide as the home page, and without the visible "Home / ..." line (Olivier, 26 November 2026). */}
-        <PageHero title={title} intro={intro} breadcrumbs={crumbs} image={image} primary={primary} secondary={secondary} wide hideBreadcrumbs />
-
-        <ArticleLayout
-          wide
-          aside={
-            <>
-              <KeyFacts title={kerngegevensTitel} items={kerngegevens} />
-              <OnThisPage items={toc} />
-            </>
-          }
-        >
-          <Lead>{lead}</Lead>
-          {children}
-          <ArticleSection id="faq" title="Veelgestelde vragen">
-            <FaqList items={faq} />
-          </ArticleSection>
-          <ArticleSection id="verwant" title={verwantTitel}>
-            <RelatedList items={verwant} />
-          </ArticleSection>
-        </ArticleLayout>
-
-        <ContactSection title={contactTitel} text={contactTekst} image={CONTACT_FOTO} wide />
+        <PageHero title={title} intro={intro} breadcrumbs={[{ label: breadcrumb, href }]} image={image} primary={primary} secondary={secondary} wide hideBreadcrumbs />
+        {children}
       </main>
       <Footer />
     </>

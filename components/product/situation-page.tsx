@@ -73,8 +73,8 @@ export function SituationPage({ href, breadcrumb, title, intro, image, lead, faq
               <div className="bg-gray-50 px-6 py-5">
                 <h3 className="text-lg font-semibold text-[#1e3a5f] mb-1">Eén product, meerdere situaties</h3>
                 <p className="text-[15px] leading-relaxed text-[#2a2f3a] mb-4">
-                  Wat hier staat, is wat deze situatie anders maakt. De voorwaarden, kosten, het rekenvoorbeeld en
-                  de aanvraagstappen staan op de productpagina.
+                  Wat hier staat, is wat deze situatie anders maakt. De voorwaarden, de kosten en de
+                  aanvraagstappen staan op de productpagina.
                 </p>
                 <Link
                   href={BORROWER_PAGE.href}

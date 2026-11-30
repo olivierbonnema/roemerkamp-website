@@ -43,7 +43,7 @@ export default function SituatiesPage() {
                 <p className="text-[15px] leading-relaxed text-[#2a2f3a] mb-4">
                   Of u nu DGA bent, een beleggingspand koopt of een overbrugging zoekt, de financiering is dezelfde en
                   wordt op dezelfde manier beoordeeld, namelijk op het onderpand, de betaalbaarheid van de rente en de exit. De
-                  voorwaarden, kosten, het rekenvoorbeeld en de aanvraagstappen staan op één pagina.
+                  voorwaarden, de kosten en de aanvraagstappen staan op één pagina.
                 </p>
                 <Link
                   href={BORROWER_PAGE.href}

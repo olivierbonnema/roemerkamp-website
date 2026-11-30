@@ -1,19 +1,20 @@
 /**
- * Gedeelde inhoud voor de productpagina's (kerngegevens, voorwaarden, kosten,
- * aanvraagstappen). Eén plek voor cijfers die op alle pagina's terugkomen, zodat
- * een wijziging (bijvoorbeeld de rente) overal tegelijk doorwerkt.
+ * Gedeelde inhoud voor de publieke pagina's (bedrag, looptijd, rente, kosten,
+ * aanvraagstappen, veelgestelde vragen). Eén plek voor cijfers die op meerdere
+ * pagina's terugkomen, zodat een wijziging (bijvoorbeeld de rente) overal
+ * tegelijk doorwerkt.
  *
  * Bronnen: wiki Finance & Compliance/Rentemodel, Strategy/Pricing en de besluiten
  * van 21-10-2026 en 27-10-2026 (rente "vanaf 7%", LTV doorgaans tot 70% en
  * maximaal 75%) en van 16-11-2026 (behandelingskosten 1% met een minimum van
  * EUR 3.000, te betalen bij het passeren; de opstartkosten zijn daar een deel
  * van en worden betaald bij ondertekening van de termsheet).
+ *
+ * Let op: de twee productpagina's (app/vastgoedfinanciering-zonder-bank en
+ * app/voor-investeerders) tonen de loan-to-value, de behandelingskosten en de
+ * cijfers voor investeerders in eigen woorden in hun cijferblok. Wijzigt een
+ * van die cijfers, pas dan ook die twee pagina's aan.
  */
-
-export interface KeyFact {
-  label: string
-  value: string
-}
 
 export interface FaqItem {
   vraag: string
@@ -37,45 +38,6 @@ export const LTV = 'Tot 70%, maximaal 75%'
 export const RENTE = 'Vanaf 7% per jaar'
 export const DOORLOOPTIJD = '1 tot 3 weken'
 
-/** Kerngegevens voor de zijkolom. `extra` vervangt of vult aan op label. */
-export function kerngegevens(overrides: Partial<Record<'Bedrag' | 'Looptijd' | 'Loan-to-value' | 'Rente' | 'Doorlooptijd' | 'Zekerheid', string>> = {}): KeyFact[] {
-  const basis: KeyFact[] = [
-    { label: 'Bedrag', value: BEDRAG },
-    { label: 'Looptijd', value: LOOPTIJD },
-    { label: 'Loan-to-value', value: LTV },
-    { label: 'Rente', value: RENTE },
-    { label: 'Doorlooptijd', value: DOORLOOPTIJD },
-    { label: 'Zekerheid', value: '1e of opvolgend hypotheekrecht op vastgoed in Nederland' },
-  ]
-  return basis.map((f) => {
-    const v = overrides[f.label as keyof typeof overrides]
-    return v ? { ...f, value: v } : f
-  })
-}
-
-/** Rijen voor de tabel "Voorwaarden in het kort". Pagina's kunnen rijen toevoegen of vervangen. */
-export const VOORWAARDEN: Array<[string, string]> = [
-  ['Leenbedrag', BEDRAG],
-  ['Looptijd', LOOPTIJD],
-  ['Loan-to-value', 'Doorgaans tot 70% van de marktwaarde, maximaal 75%. Een bestaande hypotheek telt mee in de totale schuld op het pand.'],
-  ['Rente', 'Vanaf 7% per jaar. Het tarief hangt af van de loan-to-value, het type vastgoed, een 1e of opvolgend hypotheekrecht en het risicoprofiel.'],
-  ['Rentebetaling', 'Maandelijks, of vooraf via een rentedepot dat uit de lening wordt gevormd'],
-  ['Aflossing', 'Aan het einde van de looptijd. Vervroegd aflossen is in de meeste gevallen mogelijk.'],
-  ['Zekerheid', '1e of opvolgend hypotheekrecht op het vastgoed, ingeschreven bij het Kadaster'],
-  ['Eigen inbreng', 'Geen vereiste. De dekking is bepalend. Blijft de totale schuld binnen de loan-to-value, dan kan de financiering zonder eigen geld. Ander vastgoed kan als extra zekerheid dienen.'],
-  ['Betalingen', 'Via een onafhankelijke Stichting die de geldstromen beheert'],
-]
-
-export function voorwaarden(extra: Array<[string, string]> = []): Array<[string, string]> {
-  const rows = VOORWAARDEN.map((r) => [...r] as [string, string])
-  for (const [label, value] of extra) {
-    const i = rows.findIndex((r) => r[0] === label)
-    if (i >= 0) rows[i] = [label, value]
-    else rows.push([label, value])
-  }
-  return rows
-}
-
 /** Kostentabel (kop: Kostenpost, Hoogte, Wanneer). */
 export const KOSTEN: Array<[string, string, string]> = [
   ['Rente', 'Vanaf 7% per jaar', 'Maandelijks, of vooraf via een rentedepot'],
@@ -83,9 +45,6 @@ export const KOSTEN: Array<[string, string, string]> = [
   ['Opstartkosten', 'Een deel van de behandelingskosten, dat daarmee wordt verrekend', 'Bij ondertekening van de termsheet'],
   ['Notaris', 'Tarief van de notaris voor de hypotheekakte', 'Bij het passeren'],
 ]
-
-export const KOSTEN_INLEIDING =
-  'Banken financieren met spaargeld en hebben toegang tot de kapitaalmarkt. Non-bancaire financiering wordt betaald met privaat kapitaal van investeerders die een hoger rendement verwachten. Daar staat tegenover dat wij het hele plaatje bekijken in plaats van langs een vaste norm te toetsen, dat de doorlooptijd weken is in plaats van maanden en dat er ruimte is voor situaties die een bank niet bedient. Alle kosten staan vooraf in de termsheet. Er komen geen opslagen achteraf bij.'
 
 export const KOSTEN_FISCAAL =
   'Rente voor de eigen woning is onder voorwaarden fiscaal aftrekbaar, ook bij non-bancaire financiering. Zakelijke rentelasten zijn doorgaans aftrekbaar als bedrijfskosten. Bespreek dit met uw fiscalist.'
@@ -154,10 +113,10 @@ export const FAQ_DOCUMENTEN: FaqItem = {
 export const ANTWOORD_UITLOOP =
   'De looptijd spreken wij vooraf af, met ruimte in de planning. Loopt het toch uit, dan bespreken wij tijdig met de investeerder een verlenging. Wel moet de exit haalbaar en realistisch blijven.'
 
-/** Verwante pagina's, per pad op te halen. */
+/** Pagina's waarnaar vaker wordt verwezen, met hun titel en een regel uitleg. */
 export const PAGINAS: Record<string, RelatedItem> = {
-  hub: { href: '/vastgoedfinanciering-zonder-bank', title: 'Vastgoedfinanciering zonder bank', text: 'De productpagina met de voorwaarden, de kosten, een rekenvoorbeeld en de aanvraag.' },
-  vastgoed: { href: '/vastgoedfinanciering-zonder-bank', title: 'Vastgoedfinanciering zonder bank', text: 'De productpagina met de voorwaarden, de kosten, een rekenvoorbeeld en de aanvraag.' },
+  hub: { href: '/vastgoedfinanciering-zonder-bank', title: 'Vastgoedfinanciering zonder bank', text: 'De productpagina met de voorwaarden, de kosten en het verloop van een aanvraag.' },
+  vastgoed: { href: '/vastgoedfinanciering-zonder-bank', title: 'Vastgoedfinanciering zonder bank', text: 'De productpagina met de voorwaarden, de kosten en het verloop van een aanvraag.' },
   tweede: { href: '/tweede-hypotheek-ondernemer', title: 'Tweede hypotheek voor ondernemers', text: 'Overwaarde benutten naast de bestaande bankhypotheek, met een 2e hypotheekrecht.' },
   jaarcijfers: { href: '/hypotheek-zonder-jaarcijfers', title: 'Hypotheek zonder jaarcijfers', text: 'Als de cijfers er nog niet zijn of niet in de norm van de bank passen.' },
   dga: { href: '/dga-hypotheek', title: 'DGA hypotheek', text: 'Voor directeur-grootaandeelhouders met een fiscaal geoptimaliseerd inkomen.' },
@@ -173,10 +132,6 @@ export const PAGINAS: Record<string, RelatedItem> = {
   casussen: { href: '/casussen', title: 'Casussen uit de praktijk', text: 'Financieringen die wij hebben verzorgd, met per casus het bedrag, de loan-to-value, de looptijd en de exit.' },
   watIs: { href: '/berichten/wat-is-non-bancaire-financiering', title: 'Wat is non-bancaire financiering?', text: 'Uitleg, vormen en werking van financiering buiten de bank om.' },
   investeerders: { href: '/voor-investeerders', title: 'Investeren in vastgoedleningen', text: 'Voor vermogende particulieren die een hypothecair gedekt rendement zoeken.' },
-}
-
-export function verwant(...keys: Array<keyof typeof PAGINAS>): RelatedItem[] {
-  return keys.map((k) => PAGINAS[k])
 }
 
 export const CONTACT_TEKST =

@@ -1,0 +1,253 @@
+import type { ReactNode } from 'react'
+import Image from 'next/image'
+import Link from 'next/link'
+import { SectionHeading } from '@/components/section-heading'
+
+// The blocks of the two product pages ("Voor leningnemers", "Voor
+// investeerders") in the short set-up of 30 November 2026.
+//
+// Olivier, 30 November 2026: the two pages must be far more minimal, like the
+// home page is now. They held a lot of information, some of it twice, and he
+// did not like the tables. So these blocks follow the home page: white
+// sections that open with the orange bar and a serif heading, text beside a
+// photograph, one purple button. No tables, no side column, no boxes.
+//
+// Rules for a page built from these blocks:
+//   - every fact stands on the page once. Figures go in the FactGrid, the
+//     rest is said in sentences;
+//   - what a reader may want to know but does not need at first sight goes in
+//     the FaqAccordion (closed) or behind a link to an article;
+//   - the situation pages and the cases still use the older blocks
+//     (article-layout, content-blocks, aside-panels).
+
+/** The page width and side margin of the home page; 20 px on a phone, like the page head. */
+const CONTAINER = 'max-w-screen-2xl mx-auto px-5 md:px-4'
+
+const TEXT = 'text-gray-700 leading-relaxed'
+
+/* ── A section: the orange bar, a serif heading, then whatever it holds ── */
+
+export function PageSection({ id, heading, children }: { id?: string; heading: string; children: ReactNode }) {
+  return (
+    <section id={id} className="bg-white py-14 md:py-20 scroll-mt-6">
+      <div className={CONTAINER}>
+        <SectionHeading>{heading}</SectionHeading>
+        {children}
+      </div>
+    </section>
+  )
+}
+
+/* ── Running text ── */
+
+export function Text({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return <p className={`${TEXT} ${className}`}>{children}</p>
+}
+
+/** A paragraph that opens with its subject in bold ("De exit. Hoe lost u af ..."). */
+export function Point({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <p className={TEXT}>
+      <strong className="font-semibold text-[#1e3a5f]">{title}</strong> {children}
+    </p>
+  )
+}
+
+/* ── Links ── */
+
+interface Action {
+  href: string
+  label: string
+}
+
+/** The purple button of the home page. */
+export function PillLink({ href, label }: Action) {
+  return (
+    <Link
+      href={href}
+      className="inline-block bg-[#311e86] text-white px-6 py-3 text-sm font-medium rounded-full hover:bg-[#261770] transition-colors"
+    >
+      {label}
+    </Link>
+  )
+}
+
+/** A quiet link to more on the same subject. */
+export function MoreLink({ href, label }: Action) {
+  return (
+    <Link href={href} className="text-[#311e86] text-sm font-medium hover:underline">
+      {label}
+      <span aria-hidden="true"> &rsaquo;</span>
+    </Link>
+  )
+}
+
+/* ── The figures of the product, set like the head of a term sheet ── */
+
+export interface Fact {
+  label: string
+  value: string
+  /** One short line under the figure. */
+  note?: string
+}
+
+export function FactGrid({ items }: { items: Fact[] }) {
+  return (
+    <dl className="grid gap-x-12 gap-y-9 sm:grid-cols-2 lg:grid-cols-3 mt-10">
+      {items.map((f) => (
+        <div key={f.label} className="border-t border-[#1e3a5f]/20 pt-4">
+          <dt className="text-[13px] text-gray-500">{f.label}</dt>
+          <dd className="font-serif text-[22px] md:text-[26px] leading-snug text-[#1e3a5f] mt-1.5">{f.value}</dd>
+          {f.note && <dd className="text-[13px] leading-relaxed text-gray-500 mt-1.5 max-w-[42ch]">{f.note}</dd>}
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/* ── Text beside a photograph, as on the home page ── */
+
+export function PhotoSection({
+  id,
+  heading,
+  image,
+  photoSide = 'left',
+  children,
+}: {
+  id?: string
+  heading: string
+  image: { src: string; alt: string; position?: string }
+  photoSide?: 'left' | 'right'
+  children: ReactNode
+}) {
+  return (
+    <section id={id} className="bg-white py-14 md:py-20 scroll-mt-6">
+      <div className={CONTAINER}>
+        <div className="grid md:grid-cols-2 gap-10 md:gap-12 items-center">
+          <div className={`relative h-[260px] md:h-[420px] ${photoSide === 'right' ? 'md:order-2' : ''}`}>
+            <Image
+              src={image.src}
+              alt={image.alt}
+              fill
+              sizes="(min-width: 768px) 50vw, 100vw"
+              className="object-cover"
+              style={{ objectPosition: image.position ?? 'center' }}
+            />
+          </div>
+          <div>
+            <SectionHeading>{heading}</SectionHeading>
+            <div className="mt-6 space-y-4">{children}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ── Two headed columns of text side by side ── */
+
+interface Column {
+  /** For a link straight to this column, for example "#risico". */
+  id?: string
+  heading: string
+  children: ReactNode
+}
+
+export function TwoColumns({ left, right }: { left: Column; right: Column }) {
+  return (
+    <section className="bg-white py-14 md:py-20">
+      <div className={CONTAINER}>
+        <div className="grid md:grid-cols-2 gap-14 md:gap-12 items-start">
+          {[left, right].map((col) => (
+            <div key={col.heading} id={col.id} className="scroll-mt-6">
+              <SectionHeading>{col.heading}</SectionHeading>
+              <div className="mt-6 space-y-4">{col.children}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ── The steps of a process, in the order they happen ── */
+
+export interface Step {
+  title: string
+  text: string
+}
+
+export function StepRow({ items }: { items: Step[] }) {
+  return (
+    <ol className="grid gap-x-10 gap-y-6 sm:gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 mt-10 list-none p-0">
+      {items.map((s, i) => (
+        <li key={s.title} className="grid grid-cols-[2rem_minmax(0,1fr)] sm:block border-t border-[#1e3a5f]/20 pt-4">
+          <span aria-hidden="true" className="block font-serif text-[22px] leading-none text-[#1e3a5f]/45">
+            {i + 1}
+          </span>
+          <div>
+            <h3 className="text-[15px] font-semibold text-[#1e3a5f] sm:mt-3">{s.title}</h3>
+            <p className={`${TEXT} mt-1.5`}>{s.text}</p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/* ── The last block: questions that open on a click, and beside them the telephone number ── */
+
+function FaqAccordion({ items }: { items: { vraag: string; antwoord: string }[] }) {
+  return (
+    <div className="mt-8 border-t border-[#1e3a5f]/20">
+      {items.map((item) => (
+        <details key={item.vraag} className="group border-b border-[#1e3a5f]/20">
+          <summary className="flex items-center justify-between gap-6 py-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden text-[15px] font-semibold text-[#1e3a5f] hover:text-[#311e86] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#311e86]">
+            {item.vraag}
+            <svg aria-hidden="true" viewBox="0 0 12 12" className="w-3 h-3 flex-none text-[#311e86] transition-transform duration-200 motion-reduce:transition-none group-open:rotate-45">
+              <path d="M6 0v12M0 6h12" stroke="currentColor" strokeWidth="1.5" fill="none" />
+            </svg>
+          </summary>
+          <p className={`${TEXT} pb-5 pr-9`}>{item.antwoord}</p>
+        </details>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The questions stay closed, so the page stays short. Beside them the closing
+ * of the home page: a heading, the telephone number and one button.
+ */
+export function FaqAndContact({
+  faq,
+  contact,
+}: {
+  faq: { vraag: string; antwoord: string }[]
+  contact: { heading: string; action: Action }
+}) {
+  return (
+    <section className="bg-white py-14 md:py-20">
+      <div className={CONTAINER}>
+        <div className="grid lg:grid-cols-2 gap-14 lg:gap-12 items-start">
+          <div id="faq" className="scroll-mt-6">
+            <SectionHeading>Veelgestelde vragen</SectionHeading>
+            <FaqAccordion items={faq} />
+          </div>
+          <div id="contact" className="scroll-mt-6">
+            <SectionHeading>{contact.heading}</SectionHeading>
+            <p className="text-gray-700 text-lg leading-relaxed mt-4">
+              Bel{' '}
+              <a href="tel:+31235173100" className="font-semibold text-[#311e86] hover:underline whitespace-nowrap">
+                (023) 517 31 00
+              </a>
+            </p>
+            <div className="mt-6">
+              <PillLink {...contact.action} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
