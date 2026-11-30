@@ -228,7 +228,8 @@ export function StoryList({ items }: { items: Story[] }) {
               className="border-t border-[#1e3a5f]/20 py-7 md:py-8 grid gap-y-5 lg:grid-cols-2 lg:gap-x-12"
             >
               <div>
-                <h2 className="text-xl font-serif font-semibold leading-snug text-[#311e86]">
+                {/* text-balance: a title that runs over two lines breaks in two even halves, not with one word left over. */}
+                <h2 className="text-xl font-serif font-semibold leading-snug text-balance text-[#311e86]">
                   <Link href={s.href} className="hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#311e86]">
                     {s.title}
                   </Link>
