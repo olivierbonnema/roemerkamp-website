@@ -17,6 +17,10 @@ import { SectionHeading } from '@/components/section-heading'
 //     rest is said in sentences;
 //   - what a reader may want to know but does not need at first sight goes in
 //     the FaqAccordion (closed) or behind a link to an article;
+//   - the heading font (font-serif) is for the page title and the section
+//     headings only. Everything else, the figures and the step numbers
+//     included, is in the text font, as on the rest of the site (Olivier,
+//     27 October and 30 November 2026);
 //   - the situation pages and the cases still use the older blocks
 //     (article-layout, content-blocks, aside-panels).
 
@@ -82,7 +86,10 @@ export function MoreLink({ href, label }: Action) {
   )
 }
 
-/* ── The figures of the product, set like the head of a term sheet ── */
+/* ── The figures of the product, set like the head of a term sheet ──
+   In the text font, like every figure elsewhere on the site. The heading
+   font is Georgia on most machines, and Georgia draws old-style digits
+   (a low 0), which reads poorly in an amount. */
 
 export interface Fact {
   label: string
@@ -97,7 +104,7 @@ export function FactGrid({ items }: { items: Fact[] }) {
       {items.map((f) => (
         <div key={f.label} className="border-t border-[#1e3a5f]/20 pt-4">
           <dt className="text-[13px] text-gray-500">{f.label}</dt>
-          <dd className="font-serif text-[22px] md:text-[26px] leading-snug text-[#1e3a5f] mt-1.5">{f.value}</dd>
+          <dd className="text-xl font-semibold leading-snug text-[#1e3a5f] mt-1.5">{f.value}</dd>
           {f.note && <dd className="text-[13px] leading-relaxed text-gray-500 mt-1.5 max-w-[42ch]">{f.note}</dd>}
         </div>
       ))}
@@ -182,11 +189,12 @@ export function StepRow({ items }: { items: Step[] }) {
     <ol className="grid gap-x-10 gap-y-6 sm:gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 mt-10 list-none p-0">
       {items.map((s, i) => (
         <li key={s.title} className="grid grid-cols-[2rem_minmax(0,1fr)] sm:block border-t border-[#1e3a5f]/20 pt-4">
-          <span aria-hidden="true" className="block font-serif text-[22px] leading-none text-[#1e3a5f]/45">
+          {/* Same size and line height as the title, so on a phone the two stand on one line. */}
+          <span aria-hidden="true" className="block text-[15px] leading-6 font-semibold text-gray-500">
             {i + 1}
           </span>
           <div>
-            <h3 className="text-[15px] font-semibold text-[#1e3a5f] sm:mt-3">{s.title}</h3>
+            <h3 className="text-[15px] leading-6 font-semibold text-[#1e3a5f] sm:mt-2">{s.title}</h3>
             <p className={`${TEXT} mt-1.5`}>{s.text}</p>
           </div>
         </li>
