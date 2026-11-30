@@ -1,20 +1,49 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { Header } from '@/components/header'
 import { Footer } from '@/components/footer'
 import { BreadcrumbSchema } from '@/components/breadcrumb-schema'
 import { PageHero } from '@/components/product/page-hero'
-import { ContactSection } from '@/components/product/contact-section'
+import { ClosingContact, StoryList } from '@/components/product/page-blocks'
+import type { Story } from '@/components/product/page-blocks'
 import { CASUSSEN } from '@/lib/casussen'
-import { BORROWER_PAGE, INVESTOR_PAGE } from '@/lib/site-nav'
-import { CONTACT_FOTO, CONTACT_TEKST } from '@/lib/product-content'
+import { BORROWER_PAGE } from '@/lib/site-nav'
 import { pageMetadata } from '@/lib/seo'
+
+// "Casussen", the overview of the cases.
+//
+// Short on purpose (Olivier, 30 November 2026: "op dezelfde manier" as the two
+// product pages, so far more minimal, like the home page, nothing twice, no
+// boxes). One row per case: the title, two sentences and three figures. The
+// story itself is on the page of the case.
+//
+// What the earlier page also held, and why it went:
+//   - a label above every title ("Casus 1" and the kind of situation): the
+//     title says what the case is about;
+//   - the security of every case: it is the same for all of them;
+//   - a side column with two boxes: its note on anonymising is now one
+//     sentence in the page head, its button is the closing block;
+//   - two buttons in the page head to the two product pages: they are in the
+//     menu right above;
+//   - the contact form: the closing is the one of the home page, the form is
+//     on /contact.
 
 export const metadata: Metadata = pageMetadata({
   path: "/casussen",
   title: "Casussen uit de praktijk",
   description: "Financieringen die wij hebben verzorgd, geanonimiseerd. Per casus het bedrag, de loan-to-value, de looptijd, de exit en waarom de bank afhaakte.",
 })
+
+// Of the long wording of a figure only the figure itself, see the rule at the top of lib/casussen.ts.
+const casussen: Story[] = CASUSSEN.map((c) => ({
+  href: `/casussen/${c.slug}`,
+  title: c.titel,
+  text: c.samenvatting,
+  facts: [
+    { label: 'Bedrag', value: c.kerngegevens.bedrag.split(',')[0] },
+    { label: 'Loan-to-value', value: c.kerngegevens.ltv.split(' ')[0] },
+    { label: 'Looptijd', value: c.kerngegevens.looptijd.split(',')[0] },
+  ],
+}))
 
 export default function CasussenPage() {
   return (
@@ -24,84 +53,20 @@ export default function CasussenPage() {
       <main>
         <PageHero
           title="Casussen uit de praktijk"
-          intro="Financieringen die wij hebben verzorgd, van aanleiding tot exit. Per casus ziet u het bedrag, de loan-to-value, de looptijd en waarom de bank afhaakte."
+          intro="Financieringen die wij hebben verzorgd, van aanleiding tot exit. De casussen zijn geanonimiseerd en de bedragen zijn afgerond."
           breadcrumbs={[{ label: 'Casussen', href: '/casussen' }]}
           hideBreadcrumbs
           wide
           image={{ src: '/images/kantoor-hal.jpg', alt: 'De hal van het kantoor van Lange & Partners in Haarlem' }}
-          primary={{ href: BORROWER_PAGE.href, label: 'Voor leningnemers' }}
-          secondary={{ href: INVESTOR_PAGE.href, label: 'Voor investeerders' }}
         />
 
-        <div className="max-w-screen-2xl mx-auto px-5 md:px-4 pt-10 md:pt-14 pb-16">
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-x-14 items-start">
-            <div className="artikel max-w-[840px] min-w-0">
-              <ol className="list-none m-0 p-0">
-                {CASUSSEN.map((c, i) => (
-                  <li key={c.slug} className={`py-6 ${i === CASUSSEN.length - 1 ? '' : 'border-b border-gray-100'}`}>
-                    <p className="text-[13px] uppercase tracking-wide text-[#5b6472] mb-1">
-                      Casus {i + 1} · {c.situatieLabel}
-                      {c.perspectief === 'investeerder' ? ' · vanuit de investeerder' : ''}
-                    </p>
-                    <Link
-                      href={`/casussen/${c.slug}`}
-                      className="text-[19px] md:text-[20px] font-semibold text-[#1e3a5f] hover:text-[#311e86] hover:underline leading-snug"
-                    >
-                      {c.titel}
-                    </Link>
-                    <p className="mt-2 mb-3">{c.samenvatting}</p>
-                    <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-1 text-[14px]">
-                      <div>
-                        <dt className="text-[#5b6472]">Bedrag</dt>
-                        <dd className="font-medium text-[#1e3a5f]">{c.kerngegevens.bedrag.split(',')[0]}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[#5b6472]">Loan-to-value</dt>
-                        <dd className="font-medium text-[#1e3a5f]">{c.kerngegevens.ltv.split(' ')[0]}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[#5b6472]">Looptijd</dt>
-                        <dd className="font-medium text-[#1e3a5f]">{c.kerngegevens.looptijd.split(',')[0]}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-[#5b6472]">Zekerheid</dt>
-                        <dd className="font-medium text-[#1e3a5f]">{c.kerngegevens.zekerheid.split(',')[0]}</dd>
-                      </div>
-                    </dl>
-                  </li>
-                ))}
-              </ol>
-            </div>
-            <aside className="space-y-4">
-              <div className="border border-gray-200 border-t-[5px] border-t-[#f75d20] px-6 py-5 bg-white">
-                <h2 className="text-lg font-semibold text-[#1e3a5f] mb-2">Over deze casussen</h2>
-                <p className="text-[15px] leading-relaxed text-[#2a2f3a] mb-3">
-                  Dit zijn financieringen die wij in de praktijk hebben verzorgd. Ze zijn geanonimiseerd, dus zonder
-                  namen, plaatsen of andere herleidbare gegevens, en de bedragen zijn afgerond. De rente is de rente bij
-                  aanvang.
-                </p>
-                <p className="text-[15px] leading-relaxed text-[#2a2f3a]">
-                  Bij elke casus beoordelen wij het onderpand, de betaalbaarheid van de rente en de exit. De voorwaarden
-                  en kosten staan op de productpagina.
-                </p>
-              </div>
-              <div className="bg-gray-50 px-6 py-5">
-                <h2 className="text-lg font-semibold text-[#1e3a5f] mb-2">Zelf een situatie voorleggen?</h2>
-                <p className="text-[15px] leading-relaxed text-[#2a2f3a] mb-4">
-                  Leg uw situatie voor via het aanvraagformulier. Na de beoordeling ontvangt u een indicatie per e-mail.
-                </p>
-                <Link
-                  href="/financieringsaanvraag"
-                  className="block text-center bg-[#cc4410] hover:bg-[#b83a0a] text-white px-6 py-3 text-sm font-medium rounded-full transition-colors"
-                >
-                  Aanvraag indienen
-                </Link>
-              </div>
-            </aside>
-          </div>
-        </div>
+        <StoryList items={casussen} />
 
-        <ContactSection text={CONTACT_TEKST} image={CONTACT_FOTO} wide />
+        <ClosingContact
+          heading="Zelf een situatie voorleggen?"
+          action={{ href: '/financieringsaanvraag', label: 'Aanvraag indienen' }}
+          more={{ href: `${BORROWER_PAGE.href}#voorwaarden`, label: 'Voorwaarden en kosten' }}
+        />
       </main>
       <Footer />
     </>

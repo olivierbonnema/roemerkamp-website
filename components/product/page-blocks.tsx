@@ -3,25 +3,27 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { SectionHeading } from '@/components/section-heading'
 
-// The blocks of the two product pages ("Voor leningnemers", "Voor
-// investeerders") in the short set-up of 30 November 2026.
+// The blocks of the pages in the short set-up of 30 November 2026: the two
+// product pages ("Voor leningnemers", "Voor investeerders") and the overview
+// of the cases ("Casussen").
 //
 // Olivier, 30 November 2026: the two pages must be far more minimal, like the
 // home page is now. They held a lot of information, some of it twice, and he
 // did not like the tables. So these blocks follow the home page: white
 // sections that open with the orange bar and a serif heading, text beside a
 // photograph, one purple button. No tables, no side column, no boxes.
+// Later that day he asked for the cases page "op dezelfde manier".
 //
 // Rules for a page built from these blocks:
 //   - every fact stands on the page once. Figures go in the FactGrid, the
 //     rest is said in sentences;
 //   - what a reader may want to know but does not need at first sight goes in
 //     the FaqAccordion (closed) or behind a link to an article;
-//   - the heading font (font-serif) is for the page title and the section
-//     headings only. Everything else, the figures and the step numbers
+//   - the heading font (font-serif) is for the page title and the headings
+//     (h2) only. Everything else, the figures and the step numbers
 //     included, is in the text font, as on the rest of the site (Olivier,
 //     27 October and 30 November 2026);
-//   - the situation pages and the cases still use the older blocks
+//   - the situation pages and the single cases still use the older blocks
 //     (article-layout, content-blocks, aside-panels).
 
 /** The page width and side margin of the home page; 20 px on a phone, like the page head. */
@@ -203,6 +205,53 @@ export function StepRow({ items }: { items: Step[] }) {
   )
 }
 
+/* ── A list of stories to read on: a headed link, two lines of text and a few figures ──
+   For the overview of the cases. Rows between thin lines, no boxes and no
+   photographs, so all of them fit on about one screen. The title is the link. */
+
+export interface Story {
+  href: string
+  title: string
+  text: string
+  /** Two or three short figures, shown beside the text on a wide screen. */
+  facts: { label: string; value: string }[]
+}
+
+export function StoryList({ items }: { items: Story[] }) {
+  return (
+    <section className="bg-white pt-8 md:pt-12 pb-2 md:pb-4">
+      <div className={CONTAINER}>
+        <ul className="list-none m-0 p-0 border-b border-[#1e3a5f]/20">
+          {items.map((s) => (
+            <li
+              key={s.href}
+              className="border-t border-[#1e3a5f]/20 py-7 md:py-8 grid gap-y-5 lg:grid-cols-2 lg:gap-x-12"
+            >
+              <div>
+                <h2 className="text-xl font-serif font-semibold leading-snug text-[#311e86]">
+                  <Link href={s.href} className="hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#311e86]">
+                    {s.title}
+                  </Link>
+                </h2>
+                <p className={`${TEXT} mt-2 max-w-[68ch]`}>{s.text}</p>
+              </div>
+              {/* Three equal columns, so the figures of all rows stand under each other. Below the wide layout they stay together at the left. */}
+              <dl className="grid grid-cols-3 gap-x-3 max-w-[24rem] lg:max-w-none lg:gap-x-8 lg:pt-1">
+                {s.facts.map((f) => (
+                  <div key={f.label}>
+                    <dt className="text-[13px] text-gray-500 whitespace-nowrap">{f.label}</dt>
+                    <dd className="text-[15px] font-semibold text-[#1e3a5f] mt-1 whitespace-nowrap">{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
 /* ── The last block: questions that open on a click, and beside them the telephone number ── */
 
 function FaqAccordion({ items }: { items: { vraag: string; antwoord: string }[] }) {
@@ -220,6 +269,25 @@ function FaqAccordion({ items }: { items: { vraag: string; antwoord: string }[] 
         </details>
       ))}
     </div>
+  )
+}
+
+/** The closing of the home page: a heading, the telephone number and one button. */
+function ContactBlock({ heading, action, more }: { heading: string; action: Action; more?: Action }) {
+  return (
+    <>
+      <SectionHeading>{heading}</SectionHeading>
+      <p className="text-gray-700 text-lg leading-relaxed mt-4">
+        Bel{' '}
+        <a href="tel:+31235173100" className="font-semibold text-[#311e86] hover:underline whitespace-nowrap">
+          (023) 517 31 00
+        </a>
+      </p>
+      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <PillLink {...action} />
+        {more && <MoreLink {...more} />}
+      </div>
+    </>
   )
 }
 
@@ -243,18 +311,20 @@ export function FaqAndContact({
             <FaqAccordion items={faq} />
           </div>
           <div id="contact" className="scroll-mt-6">
-            <SectionHeading>{contact.heading}</SectionHeading>
-            <p className="text-gray-700 text-lg leading-relaxed mt-4">
-              Bel{' '}
-              <a href="tel:+31235173100" className="font-semibold text-[#311e86] hover:underline whitespace-nowrap">
-                (023) 517 31 00
-              </a>
-            </p>
-            <div className="mt-6">
-              <PillLink {...contact.action} />
-            </div>
+            <ContactBlock heading={contact.heading} action={contact.action} />
           </div>
         </div>
+      </div>
+    </section>
+  )
+}
+
+/** The last block of a page without questions: the closing of the home page by itself. */
+export function ClosingContact({ heading, action, more }: { heading: string; action: Action; more?: Action }) {
+  return (
+    <section id="contact" className="bg-white py-14 md:py-20 scroll-mt-6">
+      <div className={CONTAINER}>
+        <ContactBlock heading={heading} action={action} more={more} />
       </div>
     </section>
   )
