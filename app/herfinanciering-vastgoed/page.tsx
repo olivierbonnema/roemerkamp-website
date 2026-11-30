@@ -1,9 +1,17 @@
 import type { Metadata } from 'next'
 import { SituationPage } from '@/components/product/situation-page'
-import { ArticleSection, Note } from '@/components/product/article-layout'
-import { DataTable, DefinitionList, Steps } from '@/components/product/content-blocks'
-import { ANTWOORD_UITLOOP, FAQ_VERVROEGD, STAPPEN_INLEIDING } from '@/lib/product-content'
+import { MoreLink, PageSection, Text, TopicGrid, TwoColumns } from '@/components/product/page-blocks'
+import type { Topic } from '@/components/product/page-blocks'
+import { ANTWOORD_UITLOOP, FAQ_VERVROEGD, PAGINAS } from '@/lib/product-content'
 import { pageMetadata } from '@/lib/seo'
+
+// "Herfinanciering", a situation page in the short set-up of 30 November
+// 2026. Every sentence comes from the page as it was. Cut: the sentence that
+// said what the page holds, of the four steps the two that are the same for
+// every financing (beoordeling, indicatie and termsheet; looptijd and exit:
+// they are on the product page and in the article the page links to), the
+// sentences on the taxatie (a general question, on the product page) and the
+// worked example with made-up figures.
 
 export const metadata: Metadata = pageMetadata({
   path: "/herfinanciering-vastgoed",
@@ -12,64 +20,45 @@ export const metadata: Metadata = pageMetadata({
   description: "Loopt uw financiering af en verlengt de bank niet? Wij herfinancieren bedrijfspanden, beleggingspanden en woningen met hypotheekrecht. Vanaf €200.000.",
 })
 
-const wanneer = [
+const wanneer: Topic[] = [
   {
-    term: 'Uw lening loopt af en de bank verlengt niet',
+    title: 'Uw lening loopt af en de bank verlengt niet',
     text: 'De einddatum nadert en de bank wil of kan niet verlengen. U heeft een herfinanciering nodig om de aflossing te voldoen en het vastgoed te behouden.',
   },
   {
-    term: 'De bank wijst de herfinanciering af',
+    title: 'De bank wijst de herfinanciering af',
     text: 'Gewijzigde inkomsten, uw leeftijd of verscherpte acceptatiecriteria. Wij beoordelen de casus opnieuw, op betaalbaarheid, onderpand en exit.',
   },
   {
-    term: 'Een dure of knellende lening vervangen',
+    title: 'Een dure of knellende lening vervangen',
     text: 'Een ongedekte zakelijke lening, een krediet met een hoge rente of een lening met voorwaarden die niet meer passen, vervangen door een lening met vastgoed als zekerheid.',
   },
   {
-    term: 'Overwaarde vrijmaken bij de herfinanciering',
+    title: 'Overwaarde vrijmaken bij de herfinanciering',
     text: 'Bij een herfinanciering kunt u tegelijk ruimte vrijmaken voor een nieuwe investering of een verbouwing, binnen de loan-to-value.',
   },
 ]
 
-const bank = [
+const bank: Topic[] = [
   {
-    term: 'Het inkomen voldoet niet meer aan de normen',
+    title: 'Het inkomen voldoet niet meer aan de normen',
     text: 'Bij verlenging toetst de bank opnieuw. Een gewijzigd of wisselend inkomen leidt dan alsnog tot een afwijzing.',
   },
   {
-    term: 'Jaarcijfers die fluctueren',
+    title: 'Jaarcijfers die fluctueren',
     text: 'Een investeringsjaar of een slecht jaar drukt het gemiddelde waarmee de bank rekent.',
   },
   {
-    term: 'Het pand is een beleggingspand',
+    title: 'Het pand is een beleggingspand',
     text: 'Banken bouwen hun portefeuille verhuurd vastgoed af en verlengen leningen op beleggingspanden niet of tegen zwaardere eisen.',
   },
   {
-    term: 'Uw leeftijd',
+    title: 'Uw leeftijd',
     text: 'Boven een bepaalde leeftijd hanteren banken strengere eisen aan looptijd en aflossing.',
   },
   {
-    term: 'Een verlaagde loan-to-value',
+    title: 'Een verlaagde loan-to-value',
     text: 'De bank verlaagt de maximale loan-to-value en uw lening valt daarbuiten, ook als u altijd netjes heeft betaald.',
-  },
-]
-
-const verloop = [
-  {
-    title: 'Inventarisatie van de huidige lening',
-    text: 'Wij brengen de restschuld, de einddatum, de voorwaarden en de reden van de herfinanciering in kaart, en beoordelen de actuele marktwaarde van het vastgoed. U vraagt bij uw huidige financier een aflosnota op.',
-  },
-  {
-    title: 'Beoordeling, indicatie en termsheet',
-    text: 'Wij beoordelen de betaalbaarheid van de rente, de waarde van het onderpand en de exit. Kunnen wij iets met de casus, dan ontvangt u per e-mail een indicatie met het leningbedrag, de rente, de looptijd van 6 tot 60 maanden en de zekerheden. Na uw akkoord stellen wij de termsheet op met alle kosten en voorwaarden, en koppelen wij de lening aan een of meer investeerders.',
-  },
-  {
-    title: 'Aflossing van de oude lening bij de notaris',
-    text: 'De notaris lost de bestaande lening af uit de nieuwe. De oude hypotheek wordt doorgehaald en het nieuwe hypotheekrecht wordt ingeschreven bij het Kadaster, doorgaans als 1e hypotheekrecht.',
-  },
-  {
-    title: 'Looptijd en exit',
-    text: 'Tijdens de looptijd betaalt u rente via de Stichting. Aan het einde lost u af uit de verkoop van het pand, uit een nieuwe bankfinanciering of uit eigen middelen. Uw aanspreekpunt blijft Lange & Partners.',
   },
 ]
 
@@ -90,63 +79,53 @@ export default function HerfinancieringVastgoedPage() {
       title="Herfinanciering vastgoed zonder bank"
       intro="Loopt uw vastgoedlening af en verlengt de bank niet? Wij herfinancieren op basis van het onderpand en de exit, binnen één tot drie weken. Van €200.000 tot €5.000.000, 6 tot 60 maanden."
       image={{ src: '/images/voor-investeerders-home.jpg', alt: 'Overleg op het kantoor van Lange & Partners in Haarlem', position: 'center 40%' }}
-      lead={
-        <>
-          Een herfinanciering is een lening die een bestaande lening aflost, met hetzelfde vastgoed als zekerheid. Op deze
-          pagina leest u wanneer dat aan de orde is, waarom banken niet verlengen, hoe de herfinanciering bij de notaris
-          verloopt en wat de voorwaarden zijn.
-        </>
-      }
       faq={faq}
     >
-      <ArticleSection id="wanneer" title="Wanneer herfinanciering van vastgoed actueel is">
-        <DefinitionList items={wanneer} />
-      </ArticleSection>
+      <PageSection id="wanneer" heading="Wanneer herfinanciering van vastgoed actueel is">
+        <Text className="mt-6 max-w-3xl">
+          Een herfinanciering is een lening die een bestaande lening aflost, met hetzelfde vastgoed als zekerheid.
+        </Text>
+        <TopicGrid items={wanneer} columns={4} />
+      </PageSection>
 
-      <ArticleSection id="bank" title="Waarom de bank niet verlengt">
-        <p>Banken hanteren steeds strengere normen voor het verlengen en herfinancieren van vastgoedleningen.</p>
-        <DefinitionList items={bank} />
-      </ArticleSection>
+      <PageSection id="bank" heading="Waarom de bank niet verlengt">
+        <Text className="mt-6 max-w-3xl">
+          Banken hanteren steeds strengere normen voor het verlengen en herfinancieren van vastgoedleningen.
+        </Text>
+        <TopicGrid items={bank} />
+      </PageSection>
 
-      <ArticleSection id="verloop" title="Hoe de herfinanciering verloopt">
-        <p>{STAPPEN_INLEIDING}</p>
-        <Steps items={verloop} />
-      </ArticleSection>
-
-      <ArticleSection id="vastgoed" title="Welk vastgoed herfinancieren wij?">
-        <p>
-          Woonpanden met overwaarde, verhuurde beleggingspanden, bedrijfspanden en gemengd vastgoed, in Nederland.
-          Doorslaggevend is de marktwaarde van het onderpand en de verkoopbaarheid. De waarde stellen wij doorgaans vast met een
-          recent taxatierapport van een onafhankelijke taxateur. Bij een lage loan-to-value kunnen wij ook financieren op de
-          WOZ-waarde.
-        </p>
-      </ArticleSection>
-
-      <ArticleSection id="rekenvoorbeeld" title="Rekenvoorbeeld">
-        <p>
-          Een verhuurd beleggingspand met een marktwaarde van €1.500.000. De bancaire lening van €900.000 loopt af en de
-          bank verlengt niet, omdat zij verhuurd vastgoed afbouwt. De eigenaar wil het pand aanhouden en over twee jaar
-          verkopen of elders herfinancieren.
-        </p>
-        <DataTable
-          alignLast="right"
-          rows={[
-            ['Marktwaarde volgens taxatie', '€1.500.000'],
-            ['Maximale totale schuld bij 70% loan-to-value', '€1.050.000'],
-            ['Af te lossen bancaire lening', '€900.000'],
-            ['Nieuwe lening met 1e hypotheekrecht', '€950.000'],
-            ['Waarvan rentedepot, 12 maanden à 8%', '€50.000'],
-            ['Loan-to-value na herfinanciering', '63%'],
-            ['Looptijd en exit', '24 maanden, verkoop of nieuwe bankfinanciering'],
-          ]}
-        />
-        <Note>
-          Fictief voorbeeld met een indicatieve rente van 8%. Het rentedepot is afgerond. De behandelingskosten zijn 1% van
-          het leenbedrag met een minimum van €3.000. De kosten van de notaris komen hier nog bij.
-        </Note>
-      </ArticleSection>
-
-
+      <TwoColumns
+        left={{
+          id: 'verloop',
+          heading: 'Hoe de herfinanciering verloopt',
+          children: (
+            <>
+              <Text>
+                Wij brengen de restschuld, de einddatum, de voorwaarden en de reden van de herfinanciering in kaart, en
+                beoordelen de actuele marktwaarde van het vastgoed. U vraagt bij uw huidige financier een aflosnota op.
+              </Text>
+              <Text>
+                De notaris lost de bestaande lening af uit de nieuwe. De oude hypotheek wordt doorgehaald en het nieuwe
+                hypotheekrecht wordt ingeschreven bij het Kadaster, doorgaans als 1e hypotheekrecht.
+              </Text>
+              <p>
+                <MoreLink href={PAGINAS.proces.href} label="De stappen uitgebreid" />
+              </p>
+            </>
+          ),
+        }}
+        right={{
+          id: 'vastgoed',
+          heading: 'Welk vastgoed herfinancieren wij?',
+          children: (
+            <Text>
+              Woonpanden met overwaarde, verhuurde beleggingspanden, bedrijfspanden en gemengd vastgoed, in Nederland.
+              Doorslaggevend is de marktwaarde van het onderpand en de verkoopbaarheid.
+            </Text>
+          ),
+        }}
+      />
     </SituationPage>
   )
 }
