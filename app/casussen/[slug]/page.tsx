@@ -1,18 +1,25 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Header } from '@/components/header'
 import { Footer } from '@/components/footer'
 import { BreadcrumbSchema } from '@/components/breadcrumb-schema'
 import { PageHero } from '@/components/product/page-hero'
-import { ArticleLayout, ArticleSection, Lead, Note } from '@/components/product/article-layout'
-import { KeyFacts } from '@/components/product/aside-panels'
-import { RelatedList } from '@/components/product/content-blocks'
-import { ContactSection } from '@/components/product/contact-section'
-import { CASUSSEN, CASUS_SLUGS, getCasus } from '@/lib/casussen'
+import { ClosingContact, FactGrid, PageSection, Point, Text, TwoColumns } from '@/components/product/page-blocks'
+import type { Fact } from '@/components/product/page-blocks'
+import { CASUS_SLUGS, getCasus } from '@/lib/casussen'
+import { BORROWER_PAGE } from '@/lib/site-nav'
 import { pageMetadata } from '@/lib/seo'
-import { BORROWER_PAGE, INVESTOR_PAGE } from '@/lib/site-nav'
-import { CONTACT_FOTO, CONTACT_TEKST } from '@/lib/product-content'
+
+// The page of one case, in the short set-up since 30 November 2026 (Olivier:
+// the pages behind the menu the same way, without double information and
+// without everything around it).
+//
+// The story is unchanged: De aanleiding, De beoordeling, De financiering and
+// what the case shows. Around it went: the summary a second time under the
+// page head, the side column (the key figures are now the grid at the top,
+// the note on anonymising one sentence under it), the box "Kort gezegd", the
+// list of four other cases, the two buttons in the page head and the contact
+// form. The exit is no key figure any more: it stands in "De beoordeling".
 
 export function generateStaticParams() {
   return CASUS_SLUGS.map((slug) => ({ slug }))
@@ -37,21 +44,16 @@ export default async function CasusPage({ params }: { params: Promise<{ slug: st
   const casus = getCasus(slug)
   if (!casus) notFound()
 
-  const index = CASUSSEN.findIndex((c) => c.slug === casus.slug)
-  const andere = CASUSSEN.filter((c) => c.slug !== casus.slug)
-    .slice(0, 4)
-    .map((c) => ({ href: `/casussen/${c.slug}`, title: c.titel, text: c.samenvatting }))
-  const productPage = casus.perspectief === 'investeerder' ? INVESTOR_PAGE : BORROWER_PAGE
-
-  const kerngegevens = [
-    { label: 'Vastgoed', value: casus.kerngegevens.vastgoed },
-    { label: 'Bedrag', value: casus.kerngegevens.bedrag },
-    { label: 'Loan-to-value', value: casus.kerngegevens.ltv },
-    { label: 'Zekerheid', value: casus.kerngegevens.zekerheid },
-    { label: 'Looptijd', value: casus.kerngegevens.looptijd },
-    { label: 'Rente', value: casus.kerngegevens.rente },
-    { label: 'Exit', value: casus.kerngegevens.exit },
+  const k = casus.kerngegevens
+  const feiten: Fact[] = [
+    { label: 'Vastgoed', value: k.vastgoed.waarde, note: k.vastgoed.toelichting },
+    { label: 'Bedrag', value: k.bedrag.waarde, note: k.bedrag.toelichting },
+    { label: 'Loan-to-value', value: k.ltv.waarde, note: k.ltv.toelichting },
+    { label: 'Zekerheid', value: k.zekerheid },
+    { label: 'Looptijd', value: k.looptijd.waarde, note: k.looptijd.toelichting },
+    { label: 'Rente', value: k.rente.waarde, note: k.rente.toelichting },
   ]
+  const situatie = `${casus.situatieLabel.charAt(0).toLowerCase()}${casus.situatieLabel.slice(1)}`
 
   return (
     <>
@@ -63,77 +65,70 @@ export default async function CasusPage({ params }: { params: Promise<{ slug: st
           intro={casus.samenvatting}
           breadcrumbs={[
             { label: 'Casussen', href: '/casussen' },
-            { label: `Casus ${index + 1}`, href: `/casussen/${casus.slug}` },
+            { label: casus.titel, href: `/casussen/${casus.slug}` },
           ]}
           image={{ src: casus.image, alt: casus.titel, position: casus.imagePosition }}
-          primary={{ href: casus.situatie, label: `Meer over ${casus.situatieLabel.charAt(0).toLowerCase()}${casus.situatieLabel.slice(1)}` }}
-          secondary={{ href: productPage.href, label: productPage.label }}
+          wide
+          hideBreadcrumbs
         />
 
-        <ArticleLayout
-          aside={
-            <>
-              <KeyFacts title="Kerngegevens van deze casus" items={kerngegevens} />
-              <div className="bg-gray-50 px-6 py-5">
-                <h3 className="text-lg font-semibold text-[#1e3a5f] mb-1">Casus uit de praktijk</h3>
-                <p className="text-[15px] leading-relaxed text-[#2a2f3a] mb-4">
-                  Een financiering die wij hebben verzorgd. De casus is geanonimiseerd, dus zonder namen, plaatsen of
-                  andere herleidbare gegevens, en de bedragen zijn afgerond. De rente is de rente bij aanvang. De
-                  voorwaarden en kosten staan op de productpagina.
-                </p>
-                <Link
-                  href={productPage.href}
-                  className="block text-center border border-[#1e3a5f] text-[#1e3a5f] hover:border-[#311e86] hover:text-[#311e86] bg-white px-6 py-3 text-sm font-medium rounded-full transition-colors"
-                >
-                  {productPage.label}
-                </Link>
-              </div>
-            </>
-          }
-        >
-          <Lead>{casus.samenvatting}</Lead>
+        <PageSection id="kort" heading="In het kort">
+          <FactGrid items={feiten} />
+          <Text className="mt-9 max-w-3xl">
+            De casus is geanonimiseerd, dus zonder namen, plaatsen of andere herleidbare gegevens, en de bedragen zijn
+            afgerond.
+          </Text>
+        </PageSection>
 
-          <ArticleSection id="aanleiding" title="De aanleiding">
-            {casus.aanleiding.map((t, i) => (
-              <p key={i}>{t}</p>
-            ))}
-          </ArticleSection>
+        <TwoColumns
+          left={{
+            id: 'aanleiding',
+            heading: 'De aanleiding',
+            children: casus.aanleiding.map((t, i) => <Text key={i}>{t}</Text>),
+          }}
+          right={{
+            id: 'beoordeling',
+            heading: 'De beoordeling',
+            // The one place where a label ends on a colon (Olivier, 3 November 2026).
+            children: casus.beoordeling.map((punt) => (
+              <Point key={punt.kop} title={`${punt.kop}:`}>
+                {punt.tekst}
+              </Point>
+            )),
+          }}
+        />
 
-          <ArticleSection id="beoordeling" title="De beoordeling">
-            {casus.beoordeling.map((punt) => (
-              <p key={punt.kop}>
-                <strong className="font-semibold text-[#1e3a5f]">{punt.kop}:</strong> {punt.tekst}
-              </p>
-            ))}
-          </ArticleSection>
+        <TwoColumns
+          left={{
+            id: 'oplossing',
+            heading: 'De financiering',
+            children: casus.oplossing.map((t, i) => <Text key={i}>{t}</Text>),
+          }}
+          right={{
+            id: 'les',
+            heading: casus.afloop ? 'De afloop' : 'Wat deze casus laat zien',
+            children: casus.afloop ? (
+              <>
+                {casus.afloop.map((t, i) => (
+                  <Text key={i}>{t}</Text>
+                ))}
+                <Point title="Wat deze casus laat zien.">{casus.les}</Point>
+              </>
+            ) : (
+              <Text>{casus.les}</Text>
+            ),
+          }}
+        />
 
-          <ArticleSection id="oplossing" title="De financiering">
-            {casus.oplossing.map((t, i) => (
-              <p key={i}>{t}</p>
-            ))}
-          </ArticleSection>
-
-          <ArticleSection id="les" title={casus.afloop ? 'De afloop' : 'Wat deze casus laat zien'}>
-            {(casus.afloop ?? []).map((t, i) => (
-              <p key={i}>{t}</p>
-            ))}
-            <Note>
-              <strong className="font-semibold text-[#1e3a5f]">{casus.afloop ? 'Wat deze casus laat zien. ' : 'Kort gezegd. '}</strong>
-              {casus.les}
-            </Note>
-          </ArticleSection>
-
-          <ArticleSection id="andere" title="Andere casussen">
-            <RelatedList items={andere} />
-            <p className="mt-4">
-              <Link href="/casussen" className="font-medium text-[#1e3a5f] underline underline-offset-2 hover:text-[#311e86]">
-                Alle casussen
-              </Link>
-            </p>
-          </ArticleSection>
-        </ArticleLayout>
-
-        <ContactSection text={CONTACT_TEKST} image={CONTACT_FOTO} />
+        <ClosingContact
+          heading="Zelf een situatie voorleggen?"
+          action={{ href: '/financieringsaanvraag', label: 'Aanvraag indienen' }}
+          more={[
+            { href: casus.situatie, label: `Meer over ${situatie}` },
+            { href: `${BORROWER_PAGE.href}#voorwaarden`, label: 'Voorwaarden en kosten' },
+            { href: '/casussen', label: 'Alle casussen' },
+          ]}
+        />
       </main>
       <Footer />
     </>

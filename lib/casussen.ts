@@ -18,8 +18,12 @@
  * - Titels maximaal 60 tekens (ook de title in Google, zonder merk),
  *   samenvattingen 120 tot 155 tekens (ook de description). Zoektermen per casus
  *   staan in het tabblad "Casussen" van SEO/zoektermen_nonbancaireleningen.xlsx.
- * - Het overzicht toont van bedrag, loan-to-value en looptijd alleen het deel
- *   vóór de eerste komma of spatie; zet het kerngetal dus vooraan.
+ * - Een kerngegeven is een korte waarde ('€1.100.000', '72%', 'Eigen woning')
+ *   met zo nodig één regel toelichting. Het overzicht toont alleen de waarde
+ *   van bedrag, loan-to-value en looptijd. De pagina van de casus toont de
+ *   waarde groot en de toelichting klein eronder.
+ * - De exit staat niet bij de kerngegevens. Die staat in "De beoordeling",
+ *   onder "De exit".
  */
 
 export interface Beoordelingspunt {
@@ -27,6 +31,13 @@ export interface Beoordelingspunt {
   kop: string
   /** Tekst na het kopje, begint met een kleine letter. */
   tekst: string
+}
+
+export interface Kerngegeven {
+  /** Het getal zelf of een paar woorden, bijvoorbeeld '€1.100.000' of 'Eigen woning'. */
+  waarde: string
+  /** Eén regel erbij, als een zin met een punt. Alleen als die iets toevoegt. */
+  toelichting?: string
 }
 
 export interface Casus {
@@ -40,14 +51,14 @@ export interface Casus {
   /** Voor wie: 'leningnemer' of 'investeerder' (perspectief van het verhaal). */
   perspectief: 'leningnemer' | 'investeerder'
   kerngegevens: {
-    vastgoed: string
-    bedrag: string
-    ltv: string
+    vastgoed: Kerngegeven
+    bedrag: Kerngegeven
+    ltv: Kerngegeven
     /** Bijvoorbeeld '1e hypotheekrecht'. */
     zekerheid: string
-    looptijd: string
-    rente: string
-    exit: string
+    looptijd: Kerngegeven
+    /** De rente voor de leningnemer bij aanvang. */
+    rente: Kerngegeven
   }
   aanleiding: string[]
   beoordeling: Beoordelingspunt[]
@@ -69,13 +80,12 @@ export const CASUSSEN: Casus[] = [
     situatieLabel: 'Overbrugging en verbouwing',
     perspectief: 'leningnemer',
     kerngegevens: {
-      vastgoed: 'Eigen woning van de ondernemer, hypotheekvrij. WOZ-waarde ruim €1.500.000, geschatte marktwaarde hoger',
-      bedrag: '€1.100.000, inclusief behandelingskosten en notaris',
-      ltv: '72% op de WOZ-waarde, circa 63% op de geschatte marktwaarde',
+      vastgoed: { waarde: 'Eigen woning', toelichting: 'Van de ondernemer, hypotheekvrij. WOZ-waarde ruim €1.500.000, geschatte marktwaarde hoger.' },
+      bedrag: { waarde: '€1.100.000', toelichting: 'Inclusief behandelingskosten en notaris.' },
+      ltv: { waarde: '72%', toelichting: 'Op de WOZ-waarde, circa 63% op de geschatte marktwaarde.' },
       zekerheid: '1e hypotheekrecht',
-      looptijd: '18 maanden',
-      rente: '8% per jaar bij aanvang',
-      exit: 'Herfinanciering bij een bank zodra de nieuwe jaarcijfers er zijn',
+      looptijd: { waarde: '18 maanden' },
+      rente: { waarde: '8% per jaar', toelichting: 'Bij aanvang.' },
     },
     aanleiding: [
       'Een ondernemer met een goedlopend productiebedrijf kreeg via de curator van een failliete branchegenoot een machine aangeboden voor ruim €1 miljoen. Nieuw kost zo\'n machine rond de €2,5 miljoen. De curator gunde hem de koop, op voorwaarde dat hij snel zou afnemen en betalen.',
@@ -112,13 +122,12 @@ export const CASUSSEN: Casus[] = [
     situatieLabel: 'Overbrugging en verbouwing',
     perspectief: 'leningnemer',
     kerngegevens: {
-      vastgoed: 'Eigen woning, getaxeerd op €675.000',
-      bedrag: '€460.000',
-      ltv: '68%',
+      vastgoed: { waarde: 'Eigen woning', toelichting: 'Getaxeerd op €675.000.' },
+      bedrag: { waarde: '€460.000' },
+      ltv: { waarde: '68%' },
       zekerheid: '1e hypotheekrecht',
-      looptijd: '30 maanden',
-      rente: 'Circa 7,5% per jaar bij aanvang',
-      exit: 'Herfinanciering bij een bank zodra het zwakkere boekjaar niet meer meetelt',
+      looptijd: { waarde: '30 maanden' },
+      rente: { waarde: 'Circa 7,5% per jaar', toelichting: 'Bij aanvang.' },
     },
     aanleiding: [
       'Een ondernemer was zijn echtscheiding aan het afronden. In het convenant stond dat hij de woning kreeg, op voorwaarde dat hij de hypotheek overnam en zijn ex-partner uitkocht. Daarvoor moest de bestaande hypotheek worden afgelost, zodat de ex-partner uit de hoofdelijke aansprakelijkheid werd ontslagen.',
@@ -153,13 +162,12 @@ export const CASUSSEN: Casus[] = [
     situatieLabel: 'Overbrugging en verbouwing',
     perspectief: 'leningnemer',
     kerngegevens: {
-      vastgoed: 'Appartement van de dochter, WOZ-waarde €560.000',
-      bedrag: '€400.000',
-      ltv: '71%',
+      vastgoed: { waarde: 'Appartement van de dochter', toelichting: 'WOZ-waarde €560.000.' },
+      bedrag: { waarde: '€400.000' },
+      ltv: { waarde: '71%' },
       zekerheid: '1e hypotheekrecht',
-      looptijd: '24 maanden',
-      rente: 'Circa 7,5% per jaar bij aanvang',
-      exit: 'Oversluiten naar een bankhypotheek zodra de bedrijfsverkoop rond is',
+      looptijd: { waarde: '24 maanden' },
+      rente: { waarde: 'Circa 7,5% per jaar', toelichting: 'Bij aanvang.' },
     },
     aanleiding: [
       'Ouders wilden hun kind helpen een huis te kopen. Een deel van het geld zou komen uit de verkoop van het bedrijf van een van de ouders. Op het laatste moment liep die verkoop vertraging op, terwijl de levering van het appartement niet meer kon worden uitgesteld.',
@@ -195,13 +203,12 @@ export const CASUSSEN: Casus[] = [
     situatieLabel: 'Afgewezen door de bank',
     perspectief: 'leningnemer',
     kerngegevens: {
-      vastgoed: 'Woning in Nederland, koopprijs €510.000',
-      bedrag: '€275.000',
-      ltv: '54%',
+      vastgoed: { waarde: 'Woning in Nederland', toelichting: 'Koopprijs €510.000.' },
+      bedrag: { waarde: '€275.000' },
+      ltv: { waarde: '54%' },
       zekerheid: '1e hypotheekrecht',
-      looptijd: '18 maanden',
-      rente: 'Circa 7,5% per jaar bij aanvang',
-      exit: 'Aflossing uit inkomen en eigen middelen, voor het einde van het contract in het buitenland',
+      looptijd: { waarde: '18 maanden' },
+      rente: { waarde: 'Circa 7,5% per jaar', toelichting: 'Bij aanvang.' },
     },
     aanleiding: [
       'Een stel woonde en werkte in het buitenland. Hun contract liep over ruim een jaar af en daarna zouden zij terugkeren naar Nederland. Omdat zij al regelmatig in Nederland waren, kochten zij alvast een woning.',
@@ -218,7 +225,7 @@ export const CASUSSEN: Casus[] = [
       },
       {
         kop: 'De exit',
-        tekst: 'aflossing uit inkomen, voor het einde van het contract. Lukt dat niet helemaal, dan kan het restant bij een bank worden geleend op basis van het pensioen.',
+        tekst: 'aflossing uit inkomen en eigen middelen, voor het einde van het contract. Lukt dat niet helemaal, dan kan het restant bij een bank worden geleend op basis van het pensioen.',
       },
     ],
     oplossing: ['Een aflossingsvrije lening van €275.000 met een 1e hypotheekrecht op de woning, voor 18 maanden.'],
@@ -234,13 +241,12 @@ export const CASUSSEN: Casus[] = [
     situatieLabel: 'Herfinanciering',
     perspectief: 'leningnemer',
     kerngegevens: {
-      vastgoed: 'Eigen woning, verhuurd. Leegwaarde €750.000, waarde in verhuurde staat circa €590.000',
-      bedrag: '€430.000',
-      ltv: '57% op de leegwaarde, 73% op de verhuurde waarde',
+      vastgoed: { waarde: 'Eigen woning, verhuurd', toelichting: 'Leegwaarde €750.000, waarde in verhuurde staat circa €590.000.' },
+      bedrag: { waarde: '€430.000' },
+      ltv: { waarde: '57%', toelichting: 'Op de leegwaarde, 73% op de verhuurde waarde.' },
       zekerheid: '1e hypotheekrecht',
-      looptijd: '7 maanden, tot het einde van het huurcontract',
-      rente: 'Circa 7,7% per jaar bij aanvang',
-      exit: 'Verkoop of herfinanciering na afloop van de huur. Een verlenging is bespreekbaar',
+      looptijd: { waarde: '7 maanden', toelichting: 'Tot het einde van het huurcontract.' },
+      rente: { waarde: 'Circa 7,7% per jaar', toelichting: 'Bij aanvang.' },
     },
     aanleiding: [
       'Een Nederlander kreeg de kans een paar jaar in het buitenland te werken. Hij wilde zijn huis aanhouden en verhuurde het met een diplomatenclausule. Het huurcontract eindigt dan op een vaste datum en de woning moet leeg worden opgeleverd.',

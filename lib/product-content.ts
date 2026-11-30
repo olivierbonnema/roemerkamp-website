@@ -73,9 +73,6 @@ export const STAPPEN: Step[] = [
   },
 ]
 
-export const STAPPEN_INLEIDING =
-  'Vanaf een volledige casus rekenen wij doorgaans op één tot drie weken tot het passeren bij de notaris. Een uitgebreide beschrijving van alle stappen staat in het bericht "Van aanvraag tot passering".'
-
 /** Standaard-FAQ's die op meerdere pagina's passen. */
 export const FAQ_EIGEN_GELD: FaqItem = {
   vraag: 'Kan ik financieren zonder eigen geld?',
@@ -132,13 +129,4 @@ export const PAGINAS: Record<string, RelatedItem> = {
   casussen: { href: '/casussen', title: 'Casussen uit de praktijk', text: 'Financieringen die wij hebben verzorgd, met per casus het bedrag, de loan-to-value, de looptijd en de exit.' },
   watIs: { href: '/berichten/wat-is-non-bancaire-financiering', title: 'Wat is non-bancaire financiering?', text: 'Uitleg, vormen en werking van financiering buiten de bank om.' },
   investeerders: { href: '/voor-investeerders', title: 'Investeren in vastgoedleningen', text: 'Voor vermogende particulieren die een hypothecair gedekt rendement zoeken.' },
-}
-
-export const CONTACT_TEKST =
-  'Wilt u weten of wij iets met uw situatie kunnen? Leg uw casus aan ons voor, telefonisch of via het formulier. Wij beoordelen de betaalbaarheid, het onderpand en de exit en laten u weten of, en onder welke voorwaarden, een financiering mogelijk is. Vanuit Haarlem werken wij voor leningnemers in heel Nederland.'
-
-export const CONTACT_FOTO = {
-  src: '/images/voor-leningnemers-home.jpg',
-  alt: 'Gesprek op het kantoor van Lange & Partners in Haarlem',
-  position: 'center 35%',
 }

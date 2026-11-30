@@ -33,15 +33,15 @@ export const metadata: Metadata = pageMetadata({
   description: "Financieringen die wij hebben verzorgd, geanonimiseerd. Per casus het bedrag, de loan-to-value, de looptijd, de exit en waarom de bank afhaakte.",
 })
 
-// Of the long wording of a figure only the figure itself, see the rule at the top of lib/casussen.ts.
+// Of each figure only the value. The line of explanation is on the page of the case.
 const casussen: Story[] = CASUSSEN.map((c) => ({
   href: `/casussen/${c.slug}`,
   title: c.titel,
   text: c.samenvatting,
   facts: [
-    { label: 'Bedrag', value: c.kerngegevens.bedrag.split(',')[0] },
-    { label: 'Loan-to-value', value: c.kerngegevens.ltv.split(' ')[0] },
-    { label: 'Looptijd', value: c.kerngegevens.looptijd.split(',')[0] },
+    { label: 'Bedrag', value: c.kerngegevens.bedrag.waarde },
+    { label: 'Loan-to-value', value: c.kerngegevens.ltv.waarde },
+    { label: 'Looptijd', value: c.kerngegevens.looptijd.waarde },
   ],
 }))
 

@@ -4,9 +4,9 @@ import Link from 'next/link'
 import { SectionHeading } from '@/components/section-heading'
 
 // The blocks of the pages in the short set-up of 30 November 2026: the two
-// product pages ("Voor leningnemers", "Voor investeerders"), the overview of
-// the cases ("Casussen"), the overview of the situations and the eight
-// situation pages.
+// product pages ("Voor leningnemers", "Voor investeerders"), the cases (the
+// overview and the page of each case), the overview of the situations and the
+// eight situation pages.
 //
 // Olivier, 30 November 2026: the two pages must be far more minimal, like the
 // home page is now. They held a lot of information, some of it twice, and he
@@ -30,8 +30,6 @@ import { SectionHeading } from '@/components/section-heading'
 //   - a situation page says what is different in that situation. What holds
 //     for every loan (rate, costs, the steps) is on the product page and is
 //     not repeated: the page links to it.
-//   - the single cases still use the older blocks (article-layout,
-//     content-blocks, aside-panels).
 
 /** The page width and side margin of the home page; 20 px on a phone, like the page head. */
 const CONTAINER = 'max-w-screen-2xl mx-auto px-5 md:px-4'
