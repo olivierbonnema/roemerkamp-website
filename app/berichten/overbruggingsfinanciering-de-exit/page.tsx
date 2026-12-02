@@ -58,7 +58,6 @@ export default function OverbruggingDeExitPage() {
           categorie="Uitleg"
           titel="Overbruggingsfinanciering: het draait om de exit"
           intro="Bij een overbrugging is de lening zelf zelden het probleem. De vraag is hoe hij eindigt. Een investeerder beoordeelt een overbrugging op de exit, niet op de aanvraag."
-          auteur="Marco Lange"
           datumIso="2026-09-30"
           datumTekst="30 september 2026"
         />

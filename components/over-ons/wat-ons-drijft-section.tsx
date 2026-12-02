@@ -8,16 +8,10 @@ export function WatOnsDrijftSection() {
 
         <div className="mt-6 space-y-4 max-w-4xl">
           <p className="text-gray-700 leading-relaxed">
-            Beleggen fascineerde ons al op jonge leeftijd; dat we van deze passie ons werk hebben mogen maken, zien wij zelf ook als een vorm van rijkdom. Wij helpen onze klanten graag bij het maken van weloverwogen financiële keuzes, zodat zij met rust, vertrouwen en tevredenheid naar hun vermogen kunnen kijken.
+            Lange &amp; Partners zoekt altijd naar oplossingen voor problemen waar klanten mee komen. Zo ontstonden ook de eerste non-bancaire financieringen. Klanten kregen geen financiering via de bank en vroegen Lange &amp; Partners naar een oplossing.
           </p>
           <p className="text-gray-700 leading-relaxed">
-            Wij richten ons op individuele lange termijn doelstellingen. Daarbij denken we niet in jaren, maar in generaties. Vermogen is voor ons geen doel op zich, maar een middel: om dromen te realiseren, zekerheid te creëren voor familie, en de vrijheid te hebben om keuzes te maken die er werkelijk toe doen.
-          </p>
-          <p className="text-gray-700 leading-relaxed">
-            Veel van onze cliënten bouwen hun vermogen niet alleen voor zichzelf op, maar ook voor de mensen na hen. Zij willen iets nalaten waar volgende generaties op kunnen voortbouwen: kansen, stabiliteit en een goede uitgangspositie voor de toekomst. Dat vraagt om een manier van beleggen die verder kijkt dan korte termijn rendementen en die gebaseerd is op discipline, zorgvuldigheid en verantwoordelijkheid.
-          </p>
-          <p className="text-gray-700 leading-relaxed">
-            Die overtuiging vormt de basis van onze filosofie op het gebied van vermogensbeheer. Alles wat wij doen, doen wij vanuit het belang van de cliënt. Transparantie hoort daar vanzelfsprekend bij.
+            Zo zijn uit frustratie met de banken de non-bancaire leningen ontstaan. De leningen geven aan de ene kant een oplossing voor projecten die anders geen doorgang hadden kunnen vinden. Aan de andere kant kunnen beleggers (andere klanten) profiteren van een mooie vergoeding op dit deel van hun vermogen.
           </p>
         </div>
       </div>

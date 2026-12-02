@@ -59,7 +59,6 @@ export default function ZoVerlooptEenFinancieringPage() {
           categorie="Werkwijze"
           titel={<>Van aanvraag tot passering: zo verloopt een financiering bij Lange&nbsp;&amp;&nbsp;Partners</>}
           intro="Wat gebeurt er precies tussen het moment dat een aanvraag binnenkomt en de dag dat de notaris passeert? Stap voor stap, inclusief wat wij van u nodig hebben en waar de tijd in gaat zitten."
-          auteur="Marco Lange"
           datumIso="2026-09-30"
           datumTekst="30 september 2026"
         />

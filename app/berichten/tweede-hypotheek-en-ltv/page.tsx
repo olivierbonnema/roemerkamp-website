@@ -58,7 +58,6 @@ export default function TweedeHypotheekEnLtvPage() {
           categorie="Uitleg"
           titel={<>Tweede hypotheek: waarom de LTV anders is dan u&nbsp;denkt</>}
           intro="Een tweede hypotheek klinkt als een lening erbij. Voor degene die het geld verstrekt is het iets anders, namelijk een plaats in de rij. Dat verandert de rekensom, en daarmee de rente."
-          auteur="Marco Lange"
           datumIso="2026-09-30"
           datumTekst="30 september 2026"
         />

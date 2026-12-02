@@ -55,7 +55,6 @@ export default function WatIsNonBancaireFinancieringPage() {
           categorie="Uitleg"
           titel="Wat is non-bancaire financiering?"
           intro="Financiering buiten de bank, met vastgoed als zekerheid. Wat het is, hoe een aanvraag wordt beoordeeld, voor wie het bedoeld is en hoe de zekerheden zijn geregeld."
-          auteur="Marco Lange"
           datumIso="2026-05-15"
           datumTekst="15 mei 2026, bijgewerkt 25 november 2026"
         />

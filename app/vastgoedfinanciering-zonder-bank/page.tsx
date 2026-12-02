@@ -26,7 +26,7 @@ export const metadata: Metadata = pageMetadata({
 const feiten: Fact[] = [
   { label: 'Leenbedrag', value: BEDRAG },
   { label: 'Looptijd', value: LOOPTIJD, note: 'U lost af aan het einde van de looptijd.' },
-  { label: 'Loan-to-value', value: 'Doorgaans tot 70%', note: 'Maximaal 75% van de marktwaarde. Een bestaande hypotheek telt mee.' },
+  { label: 'Loan-to-value', value: 'Gemiddeld 65%', note: 'Tussen de 40% en maximaal 75% van de marktwaarde. Een bestaande hypotheek telt mee.' },
   { label: 'Zekerheid', value: '1e of opvolgend hypotheekrecht', note: 'Op vastgoed in Nederland, ingeschreven bij het Kadaster.' },
   { label: 'Rente', value: RENTE, note: 'Maandelijks, of vooraf uit een rentedepot.' },
   { label: 'Behandelingskosten', value: '1% van het leenbedrag', note: 'Minimaal €3.000, te betalen bij het passeren.' },
