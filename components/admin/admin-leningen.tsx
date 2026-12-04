@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Archive, Check, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
@@ -97,6 +97,11 @@ function Cols({ actions }: { actions: string }) {
   )
 }
 
+// The screen on the wall: how often it asks whether anything changed, and after
+// how long it reads the whole list anyway.
+const CONTROLE_MS = 60_000
+const VOLLEDIG_LEZEN_MS = 30 * 60_000
+
 function todayIso() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
@@ -180,11 +185,21 @@ export function AdminLeningen() {
   // The view for the screen on the wall, and when the list was last read.
   const [scherm, setScherm] = useState(false)
   const [bijgewerkt, setBijgewerkt] = useState<Date | null>(null)
+  // What the server said about the last change when the list was last read, and
+  // when that was. The screen on the wall reads the list again only when the
+  // stand has moved (see lib/leningen-stand.ts).
+  const stand = useRef<number | null>(null)
+  const gelezen = useRef(0)
+
+  function toon(data: Record<string, unknown>) {
+    setLeningen(Array.isArray(data.leningen) ? (data.leningen as Lening[]) : [])
+    stand.current = typeof data.stand === "number" ? data.stand : null
+    gelezen.current = Date.now()
+    setBijgewerkt(new Date())
+  }
 
   async function load() {
-    const data = await api("GET", "/api/admin/leningen")
-    setLeningen(Array.isArray(data.leningen) ? (data.leningen as Lening[]) : [])
-    setBijgewerkt(new Date())
+    toon(await api("GET", "/api/admin/leningen"))
   }
 
   // The browser goes to full screen from the click itself, where it is allowed.
@@ -207,10 +222,7 @@ export function AdminLeningen() {
     ;(async () => {
       try {
         const data = await api("GET", "/api/admin/leningen")
-        if (!cancelled) {
-          setLeningen(Array.isArray(data.leningen) ? (data.leningen as Lening[]) : [])
-          setBijgewerkt(new Date())
-        }
+        if (!cancelled) toon(data)
       } catch {
         if (!cancelled) setLoadError("De leningen konden niet worden geladen.")
       } finally {
@@ -227,19 +239,35 @@ export function AdminLeningen() {
     return () => window.removeEventListener("keydown", onKey)
   }, [editing, saving])
 
-  // While the view for the screen is open: the list is read again every minute,
-  // so a new loan shows by itself. Esc and leaving the full screen of the
-  // browser close the view. The screen is asked to stay awake.
+  // While the view for the screen is open: every minute the server is asked
+  // whether anything changed, which costs one read. Only when it did, and once
+  // every half hour to be sure, the list itself is read again. A screen that is
+  // on day and night must not read every loan every minute: the database has a
+  // limit of reads per day. Esc and leaving the full screen of the browser
+  // close the view. The screen is asked to stay awake.
   useEffect(() => {
     if (!scherm) return
-    const lees = () => {
-      api("GET", "/api/admin/leningen")
-        .then((data) => {
-          if (Array.isArray(data.leningen)) { setLeningen(data.leningen as Lening[]); setBijgewerkt(new Date()) }
-        })
-        .catch(() => { /* the list on screen stays until the next try */ })
+    let bezig = false
+    const lees = async () => {
+      if (bezig || document.visibilityState !== "visible") return
+      bezig = true
+      try {
+        const oud = Date.now() - gelezen.current > VOLLEDIG_LEZEN_MS
+        if (!oud && stand.current !== null) {
+          const data = await api("GET", "/api/admin/leningen?alleen=stand")
+          // A server from before this check answers with the list itself.
+          if (Array.isArray(data.leningen)) { toon(data); return }
+          if (data.stand === stand.current) { setBijgewerkt(new Date()); return }
+        }
+        const data = await api("GET", "/api/admin/leningen")
+        if (Array.isArray(data.leningen)) toon(data)
+      } catch {
+        /* the list on screen stays until the next try */
+      } finally {
+        bezig = false
+      }
     }
-    const timer = window.setInterval(lees, 60_000)
+    const timer = window.setInterval(lees, CONTROLE_MS)
 
     const onFullscreen = () => { if (!document.fullscreenElement) setScherm(false) }
     const onKey = (e: KeyboardEvent) => {
