@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
-import { Archive, Check, Maximize2, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react"
+import { useEffect, useState } from "react"
+import { Archive, Check, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
   ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN,
@@ -9,11 +9,13 @@ import {
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
   type Lening, type LeningFase, type LeningStatus,
 } from "@/lib/leningen"
+import { LeningenScherm } from "./leningen-scherm"
 
 // Beheer > Dashboard: the whiteboard of the office on screen. One row per loan
 // that is being prepared, in three phases (termsheet afgegeven, quote verstuurd,
 // recent ontvangen), the nearest passeerdatum on top. Data: /api/admin/leningen.
-// How it works: lib/leningen.ts.
+// How it works: lib/leningen.ts. The button "Volledig scherm" shows the loans
+// alone, for the television in the office: leningen-scherm.tsx.
 
 // The form keeps everything as text, so "300k" and "7,5" can be typed as on
 // the board. The server reads and checks it (sanitizeLening).
@@ -70,15 +72,11 @@ const FASE_DOT: Record<LeningFase, string> = {
 const INPUT = "w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans text-gray-900 focus:outline-none focus:border-[#1E3A5F]"
 const TH = "px-2 py-2 text-left text-[11px] leading-tight font-medium font-sans text-gray-400 whitespace-nowrap align-bottom"
 const TD = "px-2 py-3 text-[13px] font-sans text-gray-800 align-top whitespace-nowrap"
-// A cell of the view for the screen: the same, with less air above and below.
-const TDS = TD.replace("py-3", "py-2")
 const ICON_BTN = "p-1.5 rounded-lg text-gray-400 hover:text-[#1E3A5F] hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent"
 const NONE = <span className="text-gray-300">-</span>
 
 // The same widths in every table, so the columns of the three phases line up.
-// Without `actions` there is no column for the buttons (the view for the screen
-// on the wall).
-function Cols({ actions }: { actions?: string }) {
+function Cols({ actions }: { actions: string }) {
   return (
     <colgroup>
       <col />
@@ -93,8 +91,8 @@ function Cols({ actions }: { actions?: string }) {
       <col className="w-[62px]" />
       <col className="w-[74px]" />
       <col className="w-[64px]" />
-      <col className={actions ? "w-[122px]" : "w-[200px]"} />
-      {actions && <col className={actions} />}
+      <col className="w-[122px]" />
+      <col className={actions} />
     </colgroup>
   )
 }
@@ -144,16 +142,14 @@ function Total({ label, value, sub, fase }: { label: string; value: string; sub?
   )
 }
 
-// `inline` puts the days beside the date instead of under it (the view for the
-// screen on the wall, where every row is one line high).
-function Passeerdatum({ l, today, inline = false }: { l: Lening; today: string; inline?: boolean }) {
+function Passeerdatum({ l, today }: { l: Lening; today: string }) {
   if (!l.passeerDatum) return l.passeerTekst ? <span className="text-gray-500">{l.passeerTekst}</span> : NONE
   // A row of the first version whose date was read from a vague text on the board.
   if (l.passeerTekst && passeerIsSchatting(l.passeerTekst)) {
     return (
       <>
         <span>{fmtDatum(l.passeerDatum)}</span>
-        <span className={`${inline ? "ml-2" : "block mt-0.5 !whitespace-normal"} text-[11px] text-gray-400`}>geschat, bord: {l.passeerTekst}</span>
+        <span className="block text-[11px] text-gray-400 mt-0.5 !whitespace-normal">geschat, bord: {l.passeerTekst}</span>
       </>
     )
   }
@@ -162,65 +158,11 @@ function Passeerdatum({ l, today, inline = false }: { l: Lening; today: string; 
     <>
       <span>{fmtDatum(l.passeerDatum)}</span>
       {l.status === "actief" && days !== null && (
-        <span className={`${inline ? "ml-2" : "block mt-0.5"} text-[11px] ${days < 0 ? "text-amber-600" : days <= 7 ? "text-[#F75D20]" : "text-gray-400"}`}>{fmtDagenTot(days)}</span>
+        <span className={`block text-[11px] mt-0.5 ${days < 0 ? "text-amber-600" : days <= 7 ? "text-[#F75D20]" : "text-gray-400"}`}>{fmtDagenTot(days)}</span>
       )}
     </>
   )
 }
-
-// ── The view for the screen on the wall ──
-// Olivier, 4 December 2026: a large television hangs in the office to follow
-// the loans. He wants to see only the loans, without the menu beside them and
-// without what is around them: the loans with a termsheet, the loans with a
-// quote and the totals, on the whole screen.
-//
-// The view is drawn at one fixed width and then scaled to the screen, so it
-// fills a television as well as a laptop. With many loans it shrinks, down to
-// about half, so that everything stays on one screen; beyond that the page
-// scrolls. The rows are one line high for the same reason.
-const SCHERM_BREEDTE = 1440
-
-function SchermKader({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  const outer = useRef<HTMLDivElement>(null)
-  const inner = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState({ scale: 1, height: 0 })
-
-  useEffect(() => {
-    const fit = () => {
-      const o = outer.current
-      const i = inner.current
-      if (!o || !i || !i.offsetHeight) return
-      const breed = o.clientWidth / SCHERM_BREEDTE
-      const hoog = o.clientHeight / i.offsetHeight
-      setBox({ scale: Math.min(breed, Math.max(hoog, breed * 0.55)), height: i.offsetHeight })
-    }
-    fit()
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit)
-    if (observer && inner.current) observer.observe(inner.current)
-    window.addEventListener("resize", fit)
-    return () => { observer?.disconnect(); window.removeEventListener("resize", fit) }
-  }, [])
-
-  return (
-    <div ref={outer} data-volledig-scherm className="fixed inset-0 z-[10000] bg-[#f8f8fa] overflow-auto">
-      <div className="relative mx-auto" style={{ width: SCHERM_BREEDTE * box.scale, height: box.height * box.scale }}>
-        <div ref={inner} className="absolute left-0 top-0 px-8 py-5" style={{ width: SCHERM_BREEDTE, transform: `scale(${box.scale})`, transformOrigin: "top left" }}>
-          {children}
-        </div>
-      </div>
-      <button
-        onClick={onClose}
-        aria-label="Volledig scherm sluiten"
-        title="Sluiten (Esc)"
-        className="fixed top-3 right-3 p-2 rounded-full text-gray-300 hover:text-[#1E3A5F] hover:bg-white transition-colors"
-      >
-        <X size={18} />
-      </button>
-    </div>
-  )
-}
-
-const fmtTijd = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 
 export function AdminLeningen() {
   const [leningen, setLeningen] = useState<Lening[]>([])
@@ -258,6 +200,7 @@ export function AdminLeningen() {
     setScherm(false)
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => { /* already left */ })
   }
+
 
   useEffect(() => {
     let cancelled = false
@@ -400,7 +343,7 @@ export function AdminLeningen() {
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => { setFormError(""); setForm((f) => ({ ...f, [key]: value })) }
 
-  const head = (lastLabel: string, acties = true) => (
+  const head = (lastLabel: string) => (
     <thead>
       <tr className="border-b border-gray-100">
         <th className={`${TH} pl-5`}>Project</th>
@@ -412,8 +355,8 @@ export function AdminLeningen() {
         <th className={TH}>Duur</th>
         <th className={TH}>Zekerheid</th>
         <th className={TH}>LTV</th>
-        <th className={`${TH} ${acties ? "" : "pr-5"}`}>{lastLabel}</th>
-        {acties && <th className={`${TH} pr-4`} aria-label="Acties" />}
+        <th className={TH}>{lastLabel}</th>
+        <th className={`${TH} pr-4`} aria-label="Acties" />
       </tr>
     </thead>
   )
@@ -472,84 +415,23 @@ export function AdminLeningen() {
     </tr>
   )
 
-  // A row of the view for the screen: the same columns, nothing to click.
-  const schermRow = (l: Lening) => (
-    <tr key={l.id} data-lening={l.id} className="border-b border-gray-100 last:border-b-0">
-      <td className={`${TDS} pl-5 !whitespace-normal`}>
-        <span className="font-medium text-gray-900 break-words">{l.project}</span>
-        {l.opmerking && <span className="ml-2 text-[12px] text-gray-500">{l.opmerking}</span>}
-      </td>
-      <td className={`${TDS} text-right tabular-nums font-medium text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || NONE}</td>
-      {TICKS.map((t) => (
-        <td key={t.key} className={`${TDS} text-center`}>
-          {l[t.key] ? <Check size={15} className="inline text-[#1E3A5F]" aria-label={`${t.label}: ja`} /> : NONE}
-        </td>
-      ))}
-      <td className={`${TDS} text-right tabular-nums`}>{fmtPct(renteLeningnemer(l.brutoRente)) || NONE}</td>
-      <td className={`${TDS} text-right tabular-nums`}>{fmtPct(l.brutoRente) || NONE}</td>
-      <td className={`${TDS} text-right tabular-nums`}>{fmtPct(renteNetto(l.brutoRente)) || NONE}</td>
-      <td className={TDS}>{fmtDuur(l.duurMaanden) || NONE}</td>
-      <td className={`${TDS} !whitespace-normal`}>{l.zekerheid || NONE}</td>
-      <td className={`${TDS} !whitespace-normal`}>{l.ltv || NONE}</td>
-      <td className={`${TDS} pr-5`}><Passeerdatum l={l} today={today} inline /></td>
-    </tr>
-  )
-
-  // The six tiles, on the dashboard and on the screen.
-  const tegels = (
-    <>
-      <Total label="Aanvragen ingediend" value={fmtBedragKort(perFase.ontvangen.hoofdsom)} sub={leningenTekst(perFase.ontvangen.aantal)} fase="ontvangen" />
-      <Total label="Uitstaande quotes" value={fmtBedragKort(perFase.quote.hoofdsom)} sub={leningenTekst(perFase.quote.aantal)} fase="quote" />
-      <Total label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
-      <Total label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
-      <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(active.filter((l) => l.gefund).length)} />
-      <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={leningenTekst(active.filter((l) => !l.gefund).length)} />
-    </>
-  )
-
   const brutoForm = parsePct(form.brutoRente)
 
   if (scherm) {
-    return (
-      <SchermKader onClose={closeScherm}>
-        <div className="flex items-baseline justify-between gap-6 mb-4 pr-8">
-          <h1 className="font-serif text-2xl text-[#1E3A5F]">Leningen in voorbereiding</h1>
-          {bijgewerkt && <p className="text-[12px] font-sans text-gray-400 tabular-nums">Bijgewerkt om {fmtTijd(bijgewerkt)}</p>}
-        </div>
-        <div className="grid grid-cols-6 gap-3 mb-4">{tegels}</div>
-        <div className="space-y-4">
-          {LENING_FASEN.filter((fase) => fase.id !== "ontvangen").map((fase) => {
-            const rows = active.filter((l) => leningFase(l) === fase.id)
-            const som = rows.reduce((sum, l) => sum + l.hoofdsom, 0)
-            return (
-              <section key={fase.id} data-fase={fase.id} aria-labelledby={`scherm-fase-${fase.id}`} className="border border-gray-200 rounded-xl bg-white">
-                <div className="flex items-center gap-2.5 px-5 pt-3 pb-1">
-                  <span className={`w-2 h-2 rounded-full ${FASE_DOT[fase.id]}`} aria-hidden="true" />
-                  <h2 id={`scherm-fase-${fase.id}`} className="font-serif text-lg text-[#1E3A5F]">{fase.label}</h2>
-                  <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[12px] font-medium font-sans">{rows.length}</span>
-                  {rows.length > 0 && <span className="ml-auto text-[13px] font-sans text-gray-500 tabular-nums">{fmtBedrag(som) || "€ 0"}</span>}
-                </div>
-                {rows.length === 0 ? (
-                  <p className="px-5 pb-4 text-[13px] font-sans text-gray-400">{fase.leeg}</p>
-                ) : (
-                  <table className="w-full table-fixed border-collapse">
-                    <Cols />
-                    {head("Passeerdatum", false)}
-                    <tbody>{rows.map(schermRow)}</tbody>
-                  </table>
-                )}
-              </section>
-            )
-          })}
-        </div>
-      </SchermKader>
-    )
+    return <LeningenScherm leningen={active} perFase={perFase} totals={totals} today={today} bijgewerkt={bijgewerkt} onClose={closeScherm} />
   }
 
   return (
     <div>
       {/* First the three steps a loan goes through, then the whole and the funding. */}
-      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3 mb-6">{tegels}</div>
+      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3 mb-6">
+        <Total label="Aanvragen ingediend" value={fmtBedragKort(perFase.ontvangen.hoofdsom)} sub={leningenTekst(perFase.ontvangen.aantal)} fase="ontvangen" />
+        <Total label="Uitstaande quotes" value={fmtBedragKort(perFase.quote.hoofdsom)} sub={leningenTekst(perFase.quote.aantal)} fase="quote" />
+        <Total label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
+        <Total label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
+        <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(active.filter((l) => l.gefund).length)} />
+        <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={leningenTekst(active.filter((l) => !l.gefund).length)} />
+      </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-5">
         {([["actief", "Overzicht", active.length], ["archief", "Archief", archive.length]] as const).map(([id, label, n]) => (
