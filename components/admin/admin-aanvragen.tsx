@@ -7,7 +7,8 @@ import { AnalysisDetail } from "./analysis-detail"
 import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type SubjectResult } from "./scan-result-view"
 import QuoteDialog, { fmtSavedAt, shortUser } from "./quote-dialog"
 import { quoteSummaryLine, type SavedQuote, type SavedQuoteInput } from "@/lib/generators/quote-generator"
-import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Landmark, Ban, MapPin } from "lucide-react"
+import { actueleCondities, fmtBedrag, fmtPct, type TermsheetStand } from "@/lib/leningen"
+import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Landmark, Ban, MapPin, FileText } from "lucide-react"
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
 
@@ -30,6 +31,9 @@ interface Aanvraag {
   aantalBestanden: number
   submittedByRole?: string
   partnerOrgId?: string
+  // Who submitted it: the address of the account, and the name on it when it has one.
+  userEmail?: string | null
+  userName?: string
   // Full submitted detail (already on the doc; used by the overview modal)
   telefoon?: string
   adres?: string
@@ -54,6 +58,8 @@ interface Aanvraag {
   internalNote?: string
   // Quote-mail saved from the Quote-mail dialog (latest version only)
   quote?: SavedQuote | null
+  // What is kept of the last saved termsheet of this aanvraag (lib/lening-sync.ts)
+  termsheet?: TermsheetStand | null
   // AI analysis fields (set by Python backend)
   analysisStatus?: string
   analysisRecommendation?: string
@@ -101,6 +107,27 @@ const RECOMMENDATION_LABELS: Record<string, { label: string; color: string; bg: 
 function formatDate(iso: string | null) {
   if (!iso) return "-"
   return new Date(iso).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })
+}
+
+// "Anna Adviseur", or the address of the account when it has no name.
+function indiener(a: { userName?: string; userEmail?: string | null }): string {
+  return (a.userName || "").trim() || (a.userEmail || "").trim()
+}
+
+// "8,25% · € 425.000 · 18 maanden": what is kept of a saved termsheet, written as the line of the quote-mail.
+function termsheetRegel(t: TermsheetStand): string {
+  const v = t.velden || {}
+  return [typeof v.brutoRente === "number" ? fmtPct(v.brutoRente) : "", v.hoofdsom ? fmtBedrag(v.hoofdsom) : "", v.duurMaanden ? `${v.duurMaanden} maanden` : ""].filter(Boolean).join(" · ")
+}
+
+// The quote-mail was saved after the termsheet and names another amount, rate
+// or term: the termsheet is a document of its own and does not change with it.
+function quoteNaTermsheet(a: { quote?: SavedQuote | null; termsheet?: TermsheetStand | null }): boolean {
+  const q = a.quote, t = a.termsheet
+  if (!q?.savedAt || !t?.savedAt || !(q.savedAt > t.savedAt)) return false
+  const v = t.velden || {}
+  const anders = (uitQuote: number, uitTermsheet: number | null | undefined) => uitQuote > 0 && typeof uitTermsheet === "number" && uitTermsheet > 0 && uitQuote !== uitTermsheet
+  return anders(q.data.loanAmount, v.hoofdsom) || anders(q.data.rentePct, v.brutoRente) || anders(q.data.looptijdMaanden, v.duurMaanden)
 }
 
 function formatCurrency(raw: string) {
@@ -788,9 +815,11 @@ export function AdminAanvragen() {
         const aiStatus = a.analysisStatus ? AI_STATUS_LABELS[a.analysisStatus] : null
         const recommendation = a.analysisRecommendation ? RECOMMENDATION_LABELS[a.analysisRecommendation] : null
         const scan = overallScan(a.reputationScanResults, a.reputationScanResult)
+        const nu = actueleCondities(a)
+        const gevraagd = actueleCondities({ leningBedrag: a.leningBedrag, looptijd: a.looptijd }).velden
 
         return (
-          <div key={a.id} className="border border-gray-200 rounded-2xl p-5 bg-white hover:border-[#311E86]/30 transition-colors">
+          <div key={a.id} data-aanvraag={a.id} className="border border-gray-200 rounded-2xl p-5 bg-white hover:border-[#311E86]/30 transition-colors">
             {/* Header: name + badges */}
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 mb-3">
               <div>
@@ -812,6 +841,11 @@ export function AdminAanvragen() {
                   <span className="inline-flex items-center gap-1 mt-1 ml-1 px-2 py-0.5 rounded-full text-[11px] font-medium font-sans bg-emerald-50 text-emerald-700">
                     Behandelaar: {a.assignedTo.split("@")[0]}
                   </span>
+                )}
+                {indiener(a) && (
+                  <p data-indiener className="text-xs text-gray-500 font-sans mt-1.5" title={a.userName && a.userEmail ? a.userEmail : undefined}>
+                    Ingediend door <span className="font-medium text-gray-700">{indiener(a)}</span>
+                  </p>
                 )}
               </div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -847,13 +881,21 @@ export function AdminAanvragen() {
                   {[a.objectAdres, a.objectPlaats].filter(Boolean).join(", ") || "-"}
                 </p>
               </div>
-              <div>
+              {/* The terms as they stand now: the quote-mail or the termsheet that was
+                  saved last goes before what the adviser asked for, which stays in view. */}
+              <div data-conditie="bedrag">
                 <span className="text-gray-400 text-[12px]">Leningbedrag</span>
-                <p className="text-gray-900 font-medium">{formatCurrency(a.leningBedrag)}</p>
+                <p className="text-gray-900 font-medium">{nu.velden.hoofdsom ? fmtBedrag(nu.velden.hoofdsom) : formatCurrency(a.leningBedrag)}</p>
+                {nu.bron !== "aanvraag" && !!nu.velden.hoofdsom && !!gevraagd.hoofdsom && gevraagd.hoofdsom !== nu.velden.hoofdsom && (
+                  <p className="text-[11px] text-gray-400">aangevraagd {fmtBedrag(gevraagd.hoofdsom)}</p>
+                )}
               </div>
-              <div>
+              <div data-conditie="looptijd">
                 <span className="text-gray-400 text-[12px]">Looptijd</span>
-                <p className="text-gray-900 font-medium">{a.looptijd || "-"}</p>
+                <p className="text-gray-900 font-medium">{nu.bron !== "aanvraag" && nu.velden.duurMaanden ? `${nu.velden.duurMaanden} maanden` : a.looptijd || "-"}</p>
+                {nu.bron !== "aanvraag" && !!nu.velden.duurMaanden && !!gevraagd.duurMaanden && gevraagd.duurMaanden !== nu.velden.duurMaanden && (
+                  <p className="text-[11px] text-gray-400">aangevraagd {gevraagd.duurMaanden} maanden</p>
+                )}
               </div>
               <div>
                 <span className="text-gray-400 text-[12px]">Documenten</span>
@@ -895,6 +937,31 @@ export function AdminAanvragen() {
                 >
                   <Trash2 size={13} />
                 </button>
+              </div>
+            )}
+
+            {/* Saved termsheet (admin-only): the same kind of line, it opens the document */}
+            {a.termsheet?.savedAt && (
+              <div data-termsheet-regel className="bg-[#1E3A5F]/[0.04] border border-[#1E3A5F]/15 rounded-xl mb-4 overflow-hidden">
+                <a
+                  href={`/admin/documenten/${a.termsheet.docId}`}
+                  onClick={() => touch(a)}
+                  title="Termsheet openen"
+                  className="px-4 py-2.5 flex items-start gap-2 hover:bg-[#1E3A5F]/[0.06] transition-colors"
+                >
+                  <FileText size={13} className="text-[#1E3A5F] mt-0.5 flex-shrink-0" />
+                  <p className="text-xs font-sans text-gray-600">
+                    <span className="font-medium text-[#1E3A5F]">Termsheet</span>
+                    {" · "}{fmtSavedAt(a.termsheet.savedAt)}
+                    {termsheetRegel(a.termsheet) ? ` · ${termsheetRegel(a.termsheet)}` : ""}
+                    {a.termsheet.savedBy ? ` · ${shortUser(a.termsheet.savedBy)}` : ""}
+                  </p>
+                </a>
+                {quoteNaTermsheet(a) && (
+                  <p data-quote-na-termsheet className="px-4 py-2 text-xs font-sans text-amber-700 bg-amber-50 border-t border-amber-100">
+                    De quote-mail is gewijzigd nadat deze termsheet is opgeslagen. De termsheet zelf is niet aangepast.
+                  </p>
+                )}
               </div>
             )}
 
@@ -1350,6 +1417,8 @@ export function AdminAanvragen() {
                 <OvRow label="Geboortedatum" value={ov.geboortedatum} />
                 <OvRow label="Burgerlijke staat" value={ov.burgerlijkStaat} />
                 <OvRow label="Medeaanvrager" value={ov.medeNaam} />
+                <OvRow label="Ingediend via" value={ov.partnerOrgId ? orgMap[ov.partnerOrgId] : ""} />
+                <OvRow label="Ingediend door" value={[ov.userName, ov.userName && ov.userEmail ? `(${ov.userEmail})` : ov.userEmail].filter(Boolean).join(" ")} />
                 <OvRow label="E-mail medeaanvrager" value={ov.medeEmail} />
               </section>
 
@@ -1512,7 +1581,14 @@ export function AdminAanvragen() {
                     De opgeslagen quote van {fmtSavedAt(qa.quote.savedAt)}{quoteSummaryLine(qa.quote.data) ? ` (${quoteSummaryLine(qa.quote.data)})` : ""} wordt overgenomen: rente, looptijd, kosten, onderpanden, geldnemers en benodigde stukken hoef je niet opnieuw in te vullen.
                   </p>
                 </div>
-              ) : null
+              ) : (
+                <div data-geen-quote className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 mb-5 flex items-start gap-2">
+                  <Mail size={13} className="text-amber-600 mt-0.5 flex-shrink-0" />
+                  <p className="text-xs font-sans text-amber-800">
+                    Voor deze aanvraag is geen quote-mail opgeslagen. De termsheet wordt gevuld met de gegevens uit de aanvraag. Staan er in de quote andere condities, open dan eerst Quote-mail en sla die op.
+                  </p>
+                </div>
+              )
             })()}
 
             {/* File upload */}

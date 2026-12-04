@@ -134,6 +134,7 @@ async function main() {
   ok("filled from the saved quote-mail, not from what was sent along",
     j.lening.project === "Jan Voorbeeld" && j.lening.hoofdsom === 400000 && j.lening.brutoRente === 8.5 && j.lening.duurMaanden === 36 && j.lening.zekerheid === "1e" && j.lening.ltv === "50%", JSON.stringify(j.lening))
   ok("the row knows its aanvraag", stored(L3)?.aanvraagId === "A1")
+  ok("a saved quote-mail ticks Quote on the new row, and the row has the status of the aanvraag", j.lening.quote === true && j.lening.termsheet === false && j.lening.aanvraagStatus === "ingediend")
   ok("the aanvraag itself is untouched", JSON.stringify(fakeDb.read("aanvragen", "A1")) === aanvraagBefore && fakeDb.writes.every((w) => !w.path.startsWith("aanvragen/")))
   ok("the log names the aanvraag", logged("lening_created").some((a) => a.targetId === L3 && a.details?.aanvraagId === "A1"))
 
@@ -163,8 +164,11 @@ async function main() {
   ok("a row that does not exist: 404, nothing created", r.status === 404 && stored("bestaat-niet") === undefined)
   r = await patch(L1, ADMIN, {})
   ok("an empty change: 400", r.status === 400)
+  r = await patch(L1, ADMIN, { nettoRente: 5 })
+  ok("only fields that are not of the form: 400", r.status === 400 && !("nettoRente" in (stored(L1) || {})))
+  // Linking a row to an aanvraag is tested in koppeling.test.ts.
   r = await patch(L1, ADMIN, { nettoRente: 5, aanvraagId: "A2" })
-  ok("only fields that are not of the form: 400", r.status === 400 && stored(L1)?.aanvraagId === "" && !("nettoRente" in (stored(L1) || {})))
+  ok("an aanvraag that has a row cannot be linked to a second one: 409", r.status === 409 && stored(L1)?.aanvraagId === "" && !("nettoRente" in (stored(L1) || {})))
   r = await patch(L1, ADMIN, { status: "klaar" })
   ok("an unknown status: 400", r.status === 400)
   r = await patch(L1, ADMIN, { project: "" })

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { Archive, Check, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
-  ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN,
+  AANVRAAG_STATUS_OP_RIJ, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN,
   dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
   type Lening, type LeningFase, type LeningStatus,
@@ -14,6 +14,9 @@ import { LeningenScherm } from "./leningen-scherm"
 // Beheer > Dashboard: the whiteboard of the office on screen. One row per loan
 // that is being prepared, in three phases (termsheet afgegeven, quote verstuurd,
 // recent ontvangen), the nearest passeerdatum on top. Data: /api/admin/leningen.
+// A row that belongs to an aanvraag follows it by itself (lib/lening-sync.ts)
+// and shows its status, the office and who submitted it. A row that was typed
+// by hand can be linked to an aanvraag in its form.
 // How it works: lib/leningen.ts. The button "Volledig scherm" shows the loans
 // alone, for the television in the office: leningen-scherm.tsx.
 
@@ -32,7 +35,12 @@ interface FormState {
   quote: boolean
   termsheet: boolean
   betaald: boolean
+  // The aanvraag in the portal this row follows, "" for none.
+  aanvraagId: string
 }
+
+// An aanvraag that has no row yet, for the choice in the form.
+interface AanvraagKeuze { id: string; naam: string; ingediend: string | null; bedrag: number; status: string }
 
 const nl = (n: number | null) => (n === null ? "" : n.toLocaleString("nl-NL", { maximumFractionDigits: 3, useGrouping: false }))
 
@@ -51,6 +59,7 @@ function formFrom(l: Lening | null): FormState {
     quote: s.quote,
     termsheet: s.termsheet,
     betaald: s.betaald,
+    aanvraagId: l?.aanvraagId || "",
   }
 }
 
@@ -147,6 +156,21 @@ function Total({ label, value, sub, fase }: { label: string; value: string; sub?
   )
 }
 
+// Under the name of a row that belongs to an aanvraag: the status of that
+// aanvraag, the office it came through and who submitted it.
+function Herkomst({ l }: { l: Lening }) {
+  const status = l.aanvraagStatus ? AANVRAAG_STATUS_OP_RIJ[l.aanvraagStatus] ?? { label: l.aanvraagStatus, color: "#374151", bg: "#F3F4F6" } : null
+  const wie = [l.kantoor, l.indiener].filter(Boolean).join(" · ")
+  return (
+    <span data-herkomst className="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1 text-[11px] leading-4 text-gray-500">
+      {status && (
+        <span className="px-1.5 rounded-full font-medium whitespace-nowrap" style={{ color: status.color, backgroundColor: status.bg }}>{status.label}</span>
+      )}
+      <span className="break-words">{wie || (status ? "" : "uit aanvraag")}</span>
+    </span>
+  )
+}
+
 function Passeerdatum({ l, today }: { l: Lening; today: string }) {
   if (!l.passeerDatum) return l.passeerTekst ? <span className="text-gray-500">{l.passeerTekst}</span> : NONE
   // A row of the first version whose date was read from a vague text on the board.
@@ -182,6 +206,8 @@ export function AdminLeningen() {
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  // The aanvragen without a row, read when the form of a row opens.
+  const [keuzes, setKeuzes] = useState<AanvraagKeuze[]>([])
   // The view for the screen on the wall, and when the list was last read.
   const [scherm, setScherm] = useState(false)
   const [bijgewerkt, setBijgewerkt] = useState<Date | null>(null)
@@ -321,6 +347,14 @@ export function AdminLeningen() {
     setFormError("")
     setError("")
     setEditing(l ? l.id : "new")
+    setKeuzes([])
+    // Only an existing row can be linked. When the list cannot be read the form
+    // works as always, without the choice.
+    if (l) {
+      api("GET", "/api/admin/leningen?alleen=aanvragen")
+        .then((data) => setKeuzes(Array.isArray(data.aanvragen) ? (data.aanvragen as AanvraagKeuze[]) : []))
+        .catch(() => { /* no choice then */ })
+    }
   }
 
   async function save() {
@@ -329,8 +363,10 @@ export function AdminLeningen() {
     setSaving(true)
     setFormError("")
     try {
-      if (editing === "new") await api("POST", "/api/admin/leningen", form)
-      else await api("PATCH", `/api/admin/leningen/${editing}`, form)
+      // A new row is typed by hand: it has no aanvraag to follow.
+      const { aanvraagId, ...velden } = form
+      if (editing === "new") await api("POST", "/api/admin/leningen", velden)
+      else await api("PATCH", `/api/admin/leningen/${editing}`, { ...velden, aanvraagId })
       await load()
       setEditing(null)
     } catch (e) {
@@ -394,7 +430,7 @@ export function AdminLeningen() {
       <td className={`${TD} pl-5 !whitespace-normal`}>
         <span className="font-medium text-gray-900 break-words">{l.project}</span>
         {l.opmerking && <span className="block text-[12px] text-gray-500 mt-0.5">{l.opmerking}</span>}
-        {l.aanvraagId && <span className="block text-[11px] text-gray-400 mt-0.5">uit aanvraag</span>}
+        {l.aanvraagId && <Herkomst l={l} />}
       </td>
       <td className={`${TD} text-right tabular-nums font-medium text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || NONE}</td>
       {TICKS.map((t) => (
@@ -518,6 +554,7 @@ export function AdminLeningen() {
             )
           })}
           <p className="text-[12px] text-gray-400 font-sans max-w-3xl leading-relaxed">
+            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar het archief.
             Een lening staat in de fase van de verste stap die is aangevinkt: Termsheet gaat voor Quote. Binnen een fase staat de eerste passeerdatum bovenaan.
             Alleen de bruto rente wordt ingevuld. De leningnemer betaalt daar {nl(ADMINISTRATIEKOSTEN_PCT_PER_MAAND)}% administratiekosten per maand bovenop,
             voor de investeerder gaat er {nl(BEHEERVERGOEDING_PCT_PER_MAAND)}% per maand af. Het potlood opent een regel, het archiefdoosje zet een gepasseerde lening in het archief.
@@ -607,6 +644,24 @@ export function AdminLeningen() {
               <Field label="Opmerking">
                 <textarea value={form.opmerking} onChange={(e) => set("opmerking", e.target.value)} maxLength={1000} rows={2} className={INPUT} />
               </Field>
+              {editing !== "new" && (() => {
+                const l = leningen.find((r) => r.id === editing)
+                const huidig = l?.aanvraagId || ""
+                if (!huidig && keuzes.length === 0) return null
+                return (
+                  <Field label="Aanvraag in het portaal" hint="Een regel met een aanvraag volgt die aanvraag: een opgeslagen quote-mail of termsheet en de status werken de regel bij.">
+                    <select value={form.aanvraagId} onChange={(e) => set("aanvraagId", e.target.value)} className={INPUT} data-koppel>
+                      <option value="">Geen aanvraag</option>
+                      {huidig && <option value={huidig}>Gekoppeld{[l?.kantoor, l?.indiener].filter(Boolean).length ? `: ${[l?.kantoor, l?.indiener].filter(Boolean).join(", ")}` : ""}</option>}
+                      {keuzes.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {[k.naam, k.ingediend ? fmtDatum(k.ingediend.slice(0, 10)) : "", fmtBedrag(k.bedrag)].filter(Boolean).join(" · ")}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )
+              })()}
               <div className="flex flex-wrap gap-x-6 gap-y-2 pt-1">
                 {TICKS.map((t) => (
                   <label key={t.key} className="inline-flex items-center gap-2 text-sm font-sans text-gray-700 cursor-pointer">
