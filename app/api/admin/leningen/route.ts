@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
+import { leningenGewijzigd, leningenStand } from "@/lib/leningen-stand"
 import { EMPTY_LENING, LENINGEN_COLLECTION, leningFromAanvraag, leningFromStored, sanitizeLening, sortLeningen, type LeningFields } from "@/lib/leningen"
 
 // Admin-only: the overview of loans on the dashboard of Beheer, the overview of loans that are being prepared
@@ -36,9 +37,18 @@ export async function GET(req: NextRequest) {
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   try {
+    // The stand is read before the list, so a change that falls between the two
+    // reads is seen at the next check instead of missed.
+    // When it cannot be read the list is still given: the screen then reads the
+    // list itself at every check, as it did before this existed.
+    const stand = await leningenStand().catch(() => null)
+    // `?alleen=stand`: only the moment of the last change, one read. The screen
+    // on the wall asks this every minute (see lib/leningen-stand.ts).
+    if (new URL(req.url).searchParams.get("alleen") === "stand") return NextResponse.json({ stand })
+
     const snap = await adminDb.collection(LENINGEN_COLLECTION).get()
     const leningen = sortLeningen(snap.docs.map((doc) => leningFromStored(doc.id, doc.data() || {}, toIso)))
-    return NextResponse.json({ leningen })
+    return NextResponse.json({ leningen, stand })
   } catch (err) {
     console.error("[admin/leningen] list failed:", err)
     return NextResponse.json({ error: "Leningen ophalen mislukt." }, { status: 500 })
@@ -98,6 +108,7 @@ export async function POST(req: NextRequest) {
       createdBy: admin.email || "",
       updatedBy: admin.email || "",
     })
+    await leningenGewijzigd()
 
     await logActivity({
       action: "lening_created",

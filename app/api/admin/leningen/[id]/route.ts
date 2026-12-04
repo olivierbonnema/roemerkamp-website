@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { LENINGEN_COLLECTION, sanitizeLening } from "@/lib/leningen"
+import { leningenGewijzigd } from "@/lib/leningen-stand"
 
 // Admin-only: one row of the overview of loans on the dashboard of Beheer (see lib/leningen.ts).
 
@@ -69,6 +70,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (checked.fields.brutoRente !== undefined && current.nettoRente !== undefined) update.nettoRente = FieldValue.delete()
     if (checked.fields.passeerDatum !== undefined && current.passeerdatum !== undefined) update.passeerdatum = FieldValue.delete()
     await ref.update(update)
+    await leningenGewijzigd()
 
     const project = String(checked.fields.project ?? current.project ?? "")
     if (moved) {
@@ -115,6 +117,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       return NextResponse.json({ error: "Zet de lening eerst in het archief." }, { status: 400 })
     }
     await ref.delete()
+    await leningenGewijzigd()
     await logActivity({
       action: "lening_deleted",
       userId: admin.uid,
