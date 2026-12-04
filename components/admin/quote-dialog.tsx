@@ -348,6 +348,12 @@ export default function QuoteDialog({ aanvraag, savedQuote, onSave, onDelete, on
     setCopyFailed(!ok)
     setCopied(ok)
     setTimeout(() => { setCopied(false); setCopyFailed(false) }, ok ? 2000 : 4000)
+    // The text that is copied is the quote that goes out, so it is saved with
+    // it (Olivier, 2026-12-04). Before this a quote that was only copied was
+    // not kept: the termsheet and the overview of loans then went by the
+    // aanvraag instead of the quote. When saving fails the footer says so and
+    // the text is on the clipboard all the same.
+    if (ok && (dirty || !lastSaved)) void save()
   }
 
   const updObject = (i: number, patch: Partial<QuoteData["objects"][number]>) =>

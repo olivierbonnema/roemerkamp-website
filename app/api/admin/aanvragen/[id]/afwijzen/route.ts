@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { mailboxDisplayName, sendEmail, sendEmailFromMailbox } from "@/lib/brevo"
+import { leningNaStatus } from "@/lib/lening-sync"
 import { buildAfwijzingMail, isVolledigeNaam, naamUitEmail, sanitizeAfwijzing } from "@/lib/afwijzing"
 
 // Admin-only: reject an aanvraag with one or more reasons. The adviser who
@@ -220,6 +221,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         redenen: invoer.redenen.join(", "),
       },
     })
+
+    // The row of this aanvraag leaves the overview of loans (lib/lening-sync.ts).
+    await leningNaStatus(id, "afgewezen", { uid: admin.uid, email: adminEmail })
 
     return NextResponse.json({ success: true, status: "afgewezen", mailNaar: afwijzing.mailNaar, mailVia: actie })
   } catch (err) {

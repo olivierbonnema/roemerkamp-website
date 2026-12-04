@@ -7,7 +7,7 @@
 // Fictitious names and amounts only.
 import {
   EMPTY_LENING, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, isIsoDatum, leningFase,
-  leningFromAanvraag, leningFromStored, leningTotals, parseBedrag, parseDuur, parsePct, passeerIsSchatting,
+  actueleCondities, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
   renteLeningnemer, renteNetto, sanitizeLening, schatPasseerdatum, sortLeningen,
 } from "../../lib/leningen"
 
@@ -140,12 +140,64 @@ eq("a quote-mail without amounts falls back on the aanvraag",
 eq("an aanvraag with nothing usable gives an empty row", leningFromAanvraag({ leningBedrag: "onbekend", looptijd: "", quote: null }), EMPTY_LENING)
 eq("odd values do not break it", leningFromAanvraag({ naam: 5, leningBedrag: {}, looptijd: [], quote: { data: { objects: "x" } } } as never), EMPTY_LENING)
 
+/* ---------- what a row takes from a quote-mail and a termsheet ---------- */
+const quoteData = { loanAmount: 400000, looptijdMaanden: 12, rentePct: 8.5, objects: [{ waarde: 1000000, hypotheekRank: "2e", priorLienholders: [{ inschrijving: 300000, currentOwed: 200000 }] }] }
+eq("from a quote-mail: amount, term, rate, rank, and the LTV with what stands before ours",
+  leningVeldenUitQuote(quoteData), { hoofdsom: 400000, duurMaanden: 12, brutoRente: 8.5, zekerheid: "2e", ltv: "60%" })
+eq("a mortgage before ours with only its inschrijving counts for that amount",
+  leningVeldenUitQuote({ loanAmount: 400000, objects: [{ waarde: 1000000, hypotheekRank: "2e", priorLienholders: [{ inschrijving: 300000 }] }] }).ltv, "70%")
+eq("a quote-mail only gives what it says: nothing empty is returned",
+  leningVeldenUitQuote({ loanAmount: 0, looptijdMaanden: 0, rentePct: 0, objects: [] }), {})
+eq("a quote-mail without an amount works the LTV out with the amount that is given",
+  leningVeldenUitQuote({ objects: [{ waarde: 500000, hypotheekRank: "1e" }] }, 250000), { zekerheid: "1e", ltv: "50%" })
+eq("absurd values in a quote-mail are left out", leningVeldenUitQuote({ loanAmount: -5, looptijdMaanden: 9000, rentePct: 250 }), {})
+eq("something that is no quote-mail gives nothing", [leningVeldenUitQuote(null), leningVeldenUitQuote("x"), leningVeldenUitQuote(undefined)], [{}, {}, {}])
+eq("the value in a quote-mail is the sum of its objects", [waardeUitQuote(quoteData), waardeUitQuote({ objects: [{ waarde: 1 }, { waarde: "veel" }, { waarde: 2 }] }), waardeUitQuote(null)], [1000000, 3, 0])
+
+const termsheetData = { loanParts: [{ amount: 425000, typeLabel: "Lening bij aanvang" }, { amount: 30000, typeLabel: "Rentedepot" }], looptijd: "18 maanden", rentePct: 8.25, objects: [{ hypotheekRank: "2e", priorLienholders: [{ inschrijving: 300000, currentOwed: 200000 }] }] }
+eq("from a termsheet: the amount without the depot, term, rate, rank; the LTV with the value that is given",
+  leningVeldenUitTermsheet(termsheetData, 1000000), { hoofdsom: 425000, duurMaanden: 18, brutoRente: 8.25, zekerheid: "2e", ltv: "63%" })
+eq("a termsheet without a known value leaves the LTV alone",
+  leningVeldenUitTermsheet(termsheetData), { hoofdsom: 425000, duurMaanden: 18, brutoRente: 8.25, zekerheid: "2e" })
+eq("a termsheet in split loan parts: the sum of the parts",
+  leningVeldenUitTermsheet({ loanParts: [{ amount: 1, typeLabel: "Lening bij aanvang" }], leningdelen: [{ amount: 46250, repaymentType: "annuïtair" }, { amount: 100000, repaymentType: "aflossingsvrij" }], looptijd: "", rentePct: 0, objects: [] }).hoofdsom, 146250)
+eq("an empty termsheet gives nothing", [leningVeldenUitTermsheet({}), leningVeldenUitTermsheet(null), leningVeldenUitTermsheet({ loanParts: "x", objects: 5 })], [{}, {}, {}])
+
+/* ---------- the terms of an aanvraag as they stand now ---------- */
+const basis = { naam: "Jan Voorbeeld", leningBedrag: "450000", looptijd: "24 maanden" }
+eq("without quote-mail or termsheet: what the adviser asked for",
+  actueleCondities(basis), { velden: { hoofdsom: 450000, duurMaanden: 24 }, bron: "aanvraag", op: "" })
+eq("with a quote-mail: the quote-mail",
+  actueleCondities({ ...basis, quote: { savedAt: "2026-12-02T20:55:00.000Z", data: quoteData } }),
+  { velden: { hoofdsom: 400000, duurMaanden: 12, brutoRente: 8.5, zekerheid: "2e", ltv: "60%" }, bron: "quote", op: "2026-12-02T20:55:00.000Z" })
+const stand = { savedAt: "2026-12-03T14:49:00.000Z", velden: { hoofdsom: 425000, duurMaanden: 18, brutoRente: 8.25, zekerheid: "2e" } }
+eq("a termsheet saved after the quote-mail goes first, and what it does not say comes from the quote-mail",
+  actueleCondities({ ...basis, quote: { savedAt: "2026-12-02T20:55:00.000Z", data: quoteData }, termsheet: stand }),
+  { velden: { hoofdsom: 425000, duurMaanden: 18, brutoRente: 8.25, zekerheid: "2e", ltv: "60%" }, bron: "termsheet", op: "2026-12-03T14:49:00.000Z" })
+eq("a quote-mail saved after the termsheet goes first",
+  actueleCondities({ ...basis, quote: { savedAt: "2026-12-04T09:00:00.000Z", data: quoteData }, termsheet: stand }).velden.hoofdsom, 400000)
+eq("and is named as where the terms come from",
+  actueleCondities({ ...basis, quote: { savedAt: "2026-12-04T09:00:00.000Z", data: quoteData }, termsheet: stand }).bron, "quote")
+eq("a termsheet alone", actueleCondities({ ...basis, termsheet: stand }).bron, "termsheet")
+eq("odd values in what is kept of a termsheet are left out",
+  actueleCondities({ ...basis, termsheet: { savedAt: "2026-12-03T14:49:00.000Z", velden: { hoofdsom: "veel", duurMaanden: -1, brutoRente: null, zekerheid: 5, ltv: "" } } }),
+  { velden: { hoofdsom: 450000, duurMaanden: 24 }, bron: "aanvraag", op: "" })
+
+eq("a row for an aanvraag with a saved quote-mail and termsheet: the latest terms and both ticks",
+  leningFromAanvraag({ ...basis, quote: { savedAt: "2026-12-02T20:55:00.000Z", data: quoteData }, termsheet: stand }),
+  { ...EMPTY_LENING, project: "Jan Voorbeeld", hoofdsom: 425000, duurMaanden: 18, brutoRente: 8.25, zekerheid: "2e", ltv: "60%", quote: true, termsheet: true })
+eq("a quote-mail that was never saved ticks nothing",
+  leningFromAanvraag({ ...basis, quote: { data: quoteData } }).quote, false)
+
 /* ---------- reading a stored row ---------- */
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : null)
 const byKey = (o: object) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)))
 eq("a stored row with missing fields is read safely",
   byKey(leningFromStored("L1", { project: "Voorbeeld", hoofdsom: "veel", gefund: "ja", status: "onbekend" }, iso)),
-  byKey({ id: "L1", ...EMPTY_LENING, project: "Voorbeeld", passeerTekst: "", status: "actief", aanvraagId: "", createdAt: null, updatedAt: null, archivedAt: null }))
+  byKey({ id: "L1", ...EMPTY_LENING, project: "Voorbeeld", passeerTekst: "", status: "actief", aanvraagId: "", aanvraagStatus: "", kantoor: "", indiener: "", archiefReden: "", createdAt: null, updatedAt: null, archivedAt: null }))
+const gekoppeld = leningFromStored("L3", { project: "Voorbeeld", aanvraagId: "A1", aanvraagStatus: "in_behandeling", kantoor: "Voorbeeldkantoor Teststad", indiener: "Anna Adviseur", status: "archief", archiefReden: "afgewezen" }, iso)
+eq("a row with an aanvraag is read with its status, office, person and why it is in the archive",
+  [gekoppeld.aanvraagStatus, gekoppeld.kantoor, gekoppeld.indiener, gekoppeld.archiefReden], ["in_behandeling", "Voorbeeldkantoor Teststad", "Anna Adviseur", "afgewezen"])
 
 // A row as the first version stored it (the 13 of the board): netto rente and
 // the date as text. It is read with a bruto rente and a date, nothing is lost.

@@ -1,0 +1,306 @@
+// Keeps the row of a loan on the dashboard of Beheer in step with its aanvraag.
+//
+// Olivier, 2026-12-04: "Kan je de aanvragen die binnenkomen via het portaal (en
+// de status daarvan) koppelen aan het overzicht? Dus dat alles wat er gebeurt
+// terug komt in het overzicht van de status van de leningen."
+//
+// What is carried to the row, and from which route:
+//   a new aanvraag            -> a new row, phase "Recent ontvangen"   (submit-aanvraag)
+//   a quote-mail is saved     -> tick Quote, hoofdsom, rente, duur,
+//                                zekerheid and LTV of the quote        (admin/aanvragen/[id])
+//   the quote-mail is removed -> tick Quote off                        (admin/aanvragen/[id])
+//   a termsheet is saved      -> tick Termsheet, the same fields from
+//                                the termsheet                         (admin/documents)
+//   the termsheet is removed  -> tick Termsheet off, when it was the
+//                                last one of the aanvraag              (admin/documents/[id])
+//   the status changes        -> the status on the row                 (admin/aanvragen/[id], afwijzen)
+//   the aanvraag is rejected  -> the row goes to the archive; it comes
+//                                back when the status is changed again
+//   the aanvraag is removed   -> the row goes to the archive           (admin/aanvragen/[id])
+//
+// The other way round nothing happens: a change on the overview never touches
+// an aanvraag. A field that is typed on the overview stays until the next
+// quote-mail or termsheet is saved; the last change wins.
+//
+// A row is only made by itself for a NEW aanvraag. An aanvraag from before this
+// existed gets its row with the button on its card, or by choosing the aanvraag
+// on a row that was typed by hand (the pencil), so a loan that already stands
+// on the overview does not appear twice.
+//
+// Nothing here may ever break the action it follows: the aanvraag is saved, the
+// quote is saved, the status is changed. Every function catches its own errors.
+
+import { FieldValue } from "firebase-admin/firestore"
+import { adminDb } from "@/lib/firebase-admin"
+import { logActivity } from "@/lib/activity-log"
+import { leningenGewijzigd } from "@/lib/leningen-stand"
+import {
+  LENINGEN_COLLECTION, leningFromAanvraag, leningVeldenUitQuote, leningVeldenUitTermsheet, waardeUitQuote,
+  type LeningPatch, type TermsheetStand,
+} from "@/lib/leningen"
+
+type Data = Record<string, unknown>
+export interface Wie { uid: string; email: string }
+
+// Who a change by the server is put down to on the row.
+const AUTOMATISCH = "automatisch"
+export const ARCHIEF_AFGEWEZEN = "afgewezen"
+export const ARCHIEF_VERWIJDERD = "verwijderd"
+
+const tekst = (v: unknown) => (typeof v === "string" ? v.trim() : "")
+
+async function veilig(wat: string, fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn()
+  } catch (err) {
+    console.error(`[lening-koppeling] ${wat} mislukt:`, err)
+  }
+}
+
+async function rijenVan(aanvraagId: string) {
+  return (await adminDb.collection(LENINGEN_COLLECTION).where("aanvraagId", "==", aanvraagId).get()).docs
+}
+
+/**
+ * The office an aanvraag came through and the person who submitted it, as text
+ * for the row. The name is the one stored with the aanvraag (`userName`, since
+ * 2026-12-04), otherwise the name on the account, otherwise the address.
+ */
+export async function herkomstVan(aanvraag: Data): Promise<{ kantoor: string; indiener: string }> {
+  let kantoor = ""
+  const orgId = tekst(aanvraag.partnerOrgId)
+  if (orgId) {
+    try {
+      const org = await adminDb.collection("partnerOrganizations").doc(orgId).get()
+      kantoor = tekst(org.data()?.name)
+    } catch { /* the row does without the name of the office */ }
+  }
+  let indiener = tekst(aanvraag.userName)
+  const uid = tekst(aanvraag.userId)
+  if (!indiener && uid) {
+    try {
+      const user = await adminDb.collection("users").doc(uid).get()
+      const naam = tekst(user.data()?.displayName)
+      if (naam && !naam.includes("@")) indiener = naam
+    } catch { /* the address will do */ }
+  }
+  if (!indiener) indiener = tekst(aanvraag.userEmail)
+  return { kantoor: kantoor.slice(0, 120), indiener: indiener.slice(0, 120) }
+}
+
+/** What a row knows of its aanvraag besides the terms. */
+async function aanvraagOpRij(aanvraag: Data): Promise<Data> {
+  return { aanvraagStatus: tekst(aanvraag.status) || "ingediend", ...(await herkomstVan(aanvraag)) }
+}
+
+async function log(action: "lening_created" | "lening_updated" | "lening_archived" | "lening_restored", wie: Wie, targetId: string, details: Record<string, string>) {
+  await logActivity({ action, userId: wie.uid, userEmail: wie.email, targetId, targetType: "lening", details: { ...details, hoe: AUTOMATISCH } })
+}
+
+/**
+ * A row for an aanvraag, made by the server. Used for a new aanvraag and by the
+ * button "Zet op leningenoverzicht". Returns the id of the new row. Throws when
+ * the write fails: the caller decides what that means.
+ */
+export async function maakRijVoorAanvraag(aanvraagId: string, aanvraag: Data, door: string): Promise<{ id: string; project: string }> {
+  const fields = leningFromAanvraag(aanvraag)
+  if (!fields.project) fields.project = "Aanvraag zonder naam"
+  const ref = await adminDb.collection(LENINGEN_COLLECTION).add({
+    ...fields,
+    status: "actief",
+    aanvraagId,
+    ...(await aanvraagOpRij(aanvraag)),
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+    createdBy: door,
+    updatedBy: door,
+  })
+  await leningenGewijzigd()
+  return { id: ref.id, project: fields.project }
+}
+
+/**
+ * What a row that was typed by hand gets when a colleague links it to an
+ * aanvraag (the pencil on the row, "Aanvraag in het portaal"). The row keeps
+ * what was typed: only fields that are still empty are filled from the
+ * aanvraag, and a tick only goes on. `rij` is the row as it will be stored.
+ */
+export async function koppelVelden(aanvraag: Data, rij: Data): Promise<Data> {
+  const uit = leningFromAanvraag(aanvraag)
+  const out: Data = await aanvraagOpRij(aanvraag)
+  if (!(typeof rij.hoofdsom === "number" && rij.hoofdsom > 0) && uit.hoofdsom > 0) out.hoofdsom = uit.hoofdsom
+  if (typeof rij.brutoRente !== "number" && typeof rij.nettoRente !== "number" && uit.brutoRente !== null) out.brutoRente = uit.brutoRente
+  if (typeof rij.duurMaanden !== "number" && uit.duurMaanden !== null) out.duurMaanden = uit.duurMaanden
+  if (!tekst(rij.zekerheid) && uit.zekerheid) out.zekerheid = uit.zekerheid
+  if (!tekst(rij.ltv) && uit.ltv) out.ltv = uit.ltv
+  if (uit.quote && rij.quote !== true) out.quote = true
+  if (uit.termsheet && rij.termsheet !== true) out.termsheet = true
+  return out
+}
+
+/** A new aanvraag came in: it gets a row under "Recent ontvangen". */
+export function leningBijNieuweAanvraag(aanvraagId: string, aanvraag: Data, wie: Wie): Promise<void> {
+  return veilig("rij voor een nieuwe aanvraag", async () => {
+    if ((await rijenVan(aanvraagId)).length > 0) return
+    const { id, project } = await maakRijVoorAanvraag(aanvraagId, aanvraag, AUTOMATISCH)
+    await log("lening_created", wie, id, { project, aanvraagId })
+  })
+}
+
+async function werkRijenBij(aanvraagId: string, wie: Wie, door: string, velden: (row: Data) => Data): Promise<void> {
+  const rijen = await rijenVan(aanvraagId)
+  let geschreven = false
+  for (const rij of rijen) {
+    const nu = rij.data() || {}
+    const update = velden(nu)
+    const gewijzigd = Object.keys(update).filter((k) => JSON.stringify(update[k]) !== JSON.stringify(nu[k]))
+    if (gewijzigd.length === 0) continue
+    await rij.ref.update({ ...update, updatedAt: FieldValue.serverTimestamp(), updatedBy: AUTOMATISCH })
+    geschreven = true
+    await log("lening_updated", wie, rij.id, { project: tekst(nu.project), velden: gewijzigd.join(", "), door })
+  }
+  if (geschreven) await leningenGewijzigd()
+}
+
+/** The quote-mail of an aanvraag was saved (`quoteData`) or removed (null). */
+export function leningNaQuote(aanvraagId: string, quoteData: unknown | null, wie: Wie): Promise<void> {
+  return veilig("quote naar het overzicht", () =>
+    werkRijenBij(aanvraagId, wie, quoteData === null ? "quote-mail verwijderd" : "quote-mail", (rij) =>
+      quoteData === null
+        ? { quote: false }
+        : { ...leningVeldenUitQuote(quoteData, typeof rij.hoofdsom === "number" ? rij.hoofdsom : 0), quote: true }))
+}
+
+/**
+ * A termsheet of an aanvraag was saved. What it says is kept on the aanvraag
+ * (`termsheet`, for the card in Beheer) and carried to the row.
+ */
+export function leningNaTermsheet(aanvraagId: string, doc: { id: string; naam: string; data: unknown }, wie: Wie): Promise<void> {
+  return veilig("termsheet naar het overzicht", async () => {
+    const ref = adminDb.collection("aanvragen").doc(aanvraagId)
+    const snap = await ref.get()
+    if (!snap.exists) return
+    const aanvraag = snap.data() || {}
+    const quote = aanvraag.quote && typeof aanvraag.quote === "object" ? (aanvraag.quote as Data) : null
+    const velden: LeningPatch = leningVeldenUitTermsheet(doc.data, waardeUitQuote(quote?.data))
+    const stand: TermsheetStand = { docId: doc.id, naam: doc.naam.slice(0, 200), savedAt: new Date().toISOString(), savedBy: wie.email, velden }
+    await ref.update({ termsheet: stand })
+    await werkRijenBij(aanvraagId, wie, "termsheet", () => ({ ...velden, termsheet: true }))
+  })
+}
+
+/**
+ * A termsheet of an aanvraag was removed. When another termsheet of the same
+ * aanvraag is left, the one that was saved last stands; otherwise the aanvraag
+ * has no termsheet any more and the tick goes off.
+ */
+export function leningNaTermsheetWeg(aanvraagId: string, docId: string, wie: Wie): Promise<void> {
+  return veilig("verwijderde termsheet naar het overzicht", async () => {
+    const ref = adminDb.collection("aanvragen").doc(aanvraagId)
+    const snap = await ref.get()
+    if (!snap.exists) return
+    const aanvraag = snap.data() || {}
+    const stand = aanvraag.termsheet && typeof aanvraag.termsheet === "object" ? (aanvraag.termsheet as Data) : null
+
+    const over = (await adminDb.collection("documents").where("aanvraagId", "==", aanvraagId).get()).docs
+      .map((d) => ({ id: d.id, ...(d.data() || {}) } as Data & { id: string }))
+      .filter((d) => d.type === "termsheet" && d.id !== docId)
+      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+
+    if (over.length === 0) {
+      if (stand) await ref.update({ termsheet: FieldValue.delete() })
+      await werkRijenBij(aanvraagId, wie, "termsheet verwijderd", () => ({ termsheet: false }))
+      return
+    }
+    // The summary pointed at the removed document: the newest that is left takes its place.
+    if (!stand || stand.docId === docId) {
+      const quote = aanvraag.quote && typeof aanvraag.quote === "object" ? (aanvraag.quote as Data) : null
+      const laatste = over[0]
+      const velden = leningVeldenUitTermsheet(laatste.data, waardeUitQuote(quote?.data))
+      const nieuw: TermsheetStand = { docId: laatste.id, naam: tekst(laatste.name).slice(0, 200), savedAt: tekst(laatste.updatedAt) || new Date().toISOString(), savedBy: tekst(laatste.createdBy), velden }
+      await ref.update({ termsheet: nieuw })
+      await werkRijenBij(aanvraagId, wie, "termsheet", () => ({ ...velden, termsheet: true }))
+    }
+  })
+}
+
+/**
+ * The status of an aanvraag changed, by hand, by itself or by a rejection.
+ * A rejected aanvraag leaves the overview; when its status is changed again
+ * the row comes back, unless a colleague moved it in the meantime.
+ */
+export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Promise<void> {
+  return veilig("status naar het overzicht", async () => {
+    const rijen = await rijenVan(aanvraagId)
+    let geschreven = false
+    for (const rij of rijen) {
+      const nu = rij.data() || {}
+      const actief = nu.status !== "archief"
+      const update: Data = {}
+      if (nu.aanvraagStatus !== status) update.aanvraagStatus = status
+      let verplaatst: "lening_archived" | "lening_restored" | null = null
+      if (status === "afgewezen" && actief) {
+        update.status = "archief"
+        update.archivedAt = FieldValue.serverTimestamp()
+        update.archiefReden = ARCHIEF_AFGEWEZEN
+        verplaatst = "lening_archived"
+      } else if (status !== "afgewezen" && !actief && nu.archiefReden === ARCHIEF_AFGEWEZEN) {
+        update.status = "actief"
+        update.archivedAt = FieldValue.delete()
+        update.archiefReden = FieldValue.delete()
+        verplaatst = "lening_restored"
+      }
+      if (Object.keys(update).length === 0) continue
+      await rij.ref.update({ ...update, updatedAt: FieldValue.serverTimestamp(), updatedBy: AUTOMATISCH })
+      geschreven = true
+      if (verplaatst) await log(verplaatst, wie, rij.id, { project: tekst(nu.project), door: verplaatst === "lening_archived" ? "aanvraag afgewezen" : "aanvraag niet meer afgewezen" })
+    }
+    if (geschreven) await leningenGewijzigd()
+  })
+}
+
+/** The aanvraag was removed in Beheer: its row leaves the overview. */
+export function leningNaVerwijderen(aanvraagId: string, wie: Wie): Promise<void> {
+  return veilig("verwijderde aanvraag naar het overzicht", async () => {
+    const rijen = await rijenVan(aanvraagId)
+    let geschreven = false
+    for (const rij of rijen) {
+      const nu = rij.data() || {}
+      const update: Data = { aanvraagStatus: ARCHIEF_VERWIJDERD }
+      const actief = nu.status !== "archief"
+      if (actief) {
+        update.status = "archief"
+        update.archivedAt = FieldValue.serverTimestamp()
+        update.archiefReden = ARCHIEF_VERWIJDERD
+      }
+      await rij.ref.update({ ...update, updatedAt: FieldValue.serverTimestamp(), updatedBy: AUTOMATISCH })
+      geschreven = true
+      if (actief) await log("lening_archived", wie, rij.id, { project: tekst(nu.project), door: "aanvraag verwijderd" })
+    }
+    if (geschreven) await leningenGewijzigd()
+  })
+}
+
+/**
+ * Rows that were linked to an aanvraag before the row kept the status, the
+ * office and the submitter: those are filled in once, the first time the list
+ * is read. Returns what was added per row id, for the list being built. A row
+ * whose aanvraag is gone gets the status "verwijderd".
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function vulHerkomstAan(rijen: { id: string; ref: { update: (d: any) => Promise<unknown> }; data: Data }[]): Promise<Record<string, Data>> {
+  const out: Record<string, Data> = {}
+  for (const rij of rijen) {
+    const aanvraagId = tekst(rij.data.aanvraagId)
+    if (!aanvraagId || rij.data.aanvraagStatus !== undefined) continue
+    try {
+      const snap = await adminDb.collection("aanvragen").doc(aanvraagId).get()
+      const erbij = snap.exists ? await aanvraagOpRij(snap.data() || {}) : { aanvraagStatus: ARCHIEF_VERWIJDERD, kantoor: "", indiener: "" }
+      await rij.ref.update(erbij)
+      out[rij.id] = erbij
+    } catch (err) {
+      console.error("[lening-koppeling] herkomst aanvullen mislukt:", err)
+    }
+  }
+  return out
+}

@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import Link from "next/link"
+import { actueleCondities } from "@/lib/leningen"
 import {
   GripVertical,
   ExternalLink,
@@ -25,6 +26,10 @@ interface Aanvraag {
   leningDoel: string
   leningBedrag: string
   looptijd: string
+  // The saved quote-mail and what is kept of the last termsheet: the amount on
+  // the card is the one that stands now (actueleCondities in lib/leningen.ts).
+  quote?: { savedAt?: string; data?: unknown } | null
+  termsheet?: { savedAt?: string; velden?: unknown } | null
   status: string
   createdAt: string | null
   bedrijfsnaam?: string
@@ -62,6 +67,13 @@ function fmtDate(iso: string | null) {
   } catch {
     return "-"
   }
+}
+
+// The amount of the quote-mail or termsheet that was saved last, otherwise what
+// the adviser asked for. As text, like `leningBedrag`.
+function bedragNu(a: Pick<Aanvraag, "leningBedrag" | "looptijd" | "quote" | "termsheet">): string {
+  const nu = actueleCondities(a).velden.hoofdsom
+  return nu ? String(nu) : a.leningBedrag || ""
 }
 
 function fmtEuro(v: string) {
@@ -116,11 +128,11 @@ function PipelineCard({
       </div>
 
       <div className="space-y-1.5">
-        {item.leningBedrag && (
+        {bedragNu(item) && (
           <div className="flex items-center gap-1.5 text-xs text-gray-500">
             <Euro size={11} className="text-gray-400 flex-shrink-0" />
             <span className="font-medium text-gray-700">
-              {fmtEuro(item.leningBedrag)}
+              {fmtEuro(bedragNu(item))}
             </span>
           </div>
         )}
@@ -275,7 +287,7 @@ export default function PipelinePage() {
   }
 
   const totalValue = items.reduce((sum, a) => {
-    const n = Number((a.leningBedrag || "").replace(/[^\d]/g, ""))
+    const n = Number(bedragNu(a).replace(/[^\d]/g, ""))
     return sum + (isNaN(n) ? 0 : n)
   }, 0)
 

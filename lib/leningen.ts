@@ -14,7 +14,17 @@
 // Since 2026-11-27 the overview is the dashboard of Beheer (`/admin`), no longer
 // a page of its own. The collection and the routes kept their name.
 //
+// Since 2026-12-04 a row follows its aanvraag (Olivier: "dat alles wat er
+// gebeurt terug komt in het overzicht van de status van de leningen"): a new
+// aanvraag gets a row by itself, and a saved quote-mail, a saved termsheet, a
+// change of status and a rejection are carried to the row by the server
+// (lib/lening-sync.ts). What a row takes from a quote-mail or a termsheet is
+// decided here (leningVeldenUitQuote, leningVeldenUitTermsheet).
+//
 // This file has no server imports: the page and the routes both use it.
+
+import { computeLtv, type LtvObject } from "./generators/ltv"
+import { leningdelenTotal, loanPartsBaseTotal } from "./generators/leningdelen"
 
 export const LENINGEN_COLLECTION = "leningen"
 
@@ -51,8 +61,17 @@ export interface Lening extends LeningFields {
   // ("half dec"). As long as such a row has not been saved with a date, the
   // date above is an estimate from this text, and the text is shown with it.
   passeerTekst: string
-  // The aanvraag this row was made from, "" when added by hand.
+  // The aanvraag this row belongs to, "" when added by hand and never linked.
   aanvraagId: string
+  // Kept on the row by the server for a row with an aanvraag, so the list is
+  // one read: the status of the aanvraag ("" when not known), the office it
+  // came through and the person who submitted it.
+  aanvraagStatus: string
+  kantoor: string
+  indiener: string
+  // Why the server put the row in the archive ("afgewezen", "verwijderd"),
+  // "" when a colleague did or when it is on the overview.
+  archiefReden: string
   createdAt: string | null
   updatedAt: string | null
   archivedAt: string | null
@@ -80,6 +99,19 @@ export const EMPTY_LENING: LeningFields = {
   ltv: "",
   passeerDatum: "",
   opmerking: "",
+}
+
+// The status of the aanvraag a row belongs to, as the row shows it. The same
+// words and colours as on the card of the aanvraag in Beheer. "verwijderd" is
+// not a status of an aanvraag: the server puts it on the row of an aanvraag
+// that was removed.
+export const AANVRAAG_STATUS_OP_RIJ: Record<string, { label: string; color: string; bg: string }> = {
+  ingediend: { label: "Ingediend", color: "#1E3A5F", bg: "#EFF6FF" },
+  in_behandeling: { label: "In behandeling", color: "#92400E", bg: "#FFFBEB" },
+  aanvullend_nodig: { label: "Aanvullende info nodig", color: "#7C3AED", bg: "#F5F3FF" },
+  goedgekeurd: { label: "Goedgekeurd", color: "#065F46", bg: "#ECFDF5" },
+  afgewezen: { label: "Afgewezen", color: "#991B1B", bg: "#FEF2F2" },
+  verwijderd: { label: "Aanvraag verwijderd", color: "#4B5563", bg: "#F3F4F6" },
 }
 
 /* ---------- the three rates ---------- */
@@ -393,6 +425,10 @@ export function leningFromStored(id: string, d: Record<string, unknown>, toIso: 
     opmerking: text(d.opmerking),
     status: d.status === "archief" ? "archief" : "actief",
     aanvraagId: text(d.aanvraagId),
+    aanvraagStatus: text(d.aanvraagStatus),
+    kantoor: text(d.kantoor),
+    indiener: text(d.indiener),
+    archiefReden: text(d.archiefReden),
     createdAt,
     updatedAt: toIso(d.updatedAt),
     archivedAt: toIso(d.archivedAt),
@@ -441,43 +477,161 @@ export function faseTotals(rows: Pick<Lening, "hoofdsom" | "termsheet" | "quote"
   return out
 }
 
-// The part of an aanvraag a new row is filled from. `quote` is the saved
-// quote-mail (lib/generators/quote-generator.ts), when there is one.
+/* ---------- what a row takes from a quote-mail and from a termsheet ---------- */
+
+const tekst = (v: unknown) => (typeof v === "string" ? v.trim() : "")
+const positief = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null)
+const objectenVan = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((o) => o && typeof o === "object") : [])
+
+/** "1e", "1e en 2e": the ranks of the objects, each once. */
+function rangen(objects: Record<string, unknown>[]): string {
+  return [...new Set(objects.map((o) => tekst(o.hypotheekRank)).filter(Boolean))].join(" en ").slice(0, LENING_LIMITS.short)
+}
+
+/**
+ * The LTV as the quote-mail and the pitch state it: our loan plus what stands
+ * before it on the objects, over the value (lib/generators/ltv.ts). "" when
+ * the loan or the value is not known.
+ */
+function ltvTekst(hoofdsom: number, waarde: number, objects: Record<string, unknown>[]): string {
+  const pct = computeLtv(hoofdsom, waarde, objects as LtvObject[]).pct
+  return pct === null ? "" : `${Math.round(pct)}%`
+}
+
+/** The summed value of the objects in a saved quote-mail, 0 when there is none. */
+export function waardeUitQuote(quoteData: unknown): number {
+  if (!quoteData || typeof quoteData !== "object") return 0
+  return objectenVan((quoteData as Record<string, unknown>).objects).reduce((sum, o) => sum + (positief(o.waarde) ?? 0), 0)
+}
+
+/**
+ * What a row takes from a quote-mail (`quote.data` on the aanvraag). Only what
+ * the quote really says is returned, so an empty field in the quote never
+ * empties the row. `hoofdsomAnders` is the amount to work the LTV out with
+ * when the quote names none.
+ */
+export function leningVeldenUitQuote(quoteData: unknown, hoofdsomAnders = 0): LeningPatch {
+  if (!quoteData || typeof quoteData !== "object") return {}
+  const q = quoteData as Record<string, unknown>
+  const out: LeningPatch = {}
+
+  const hoofdsom = positief(q.loanAmount)
+  if (hoofdsom !== null) out.hoofdsom = Math.min(Math.round(hoofdsom), LENING_LIMITS.hoofdsom)
+  const duur = positief(q.looptijdMaanden)
+  if (duur !== null && duur <= LENING_LIMITS.duur) out.duurMaanden = Math.round(duur)
+  const rente = positief(q.rentePct)
+  if (rente !== null && rente <= LENING_LIMITS.rente) out.brutoRente = round3(rente)
+
+  const objects = objectenVan(q.objects)
+  const zekerheid = rangen(objects)
+  if (zekerheid) out.zekerheid = zekerheid
+  const ltv = ltvTekst(out.hoofdsom ?? hoofdsomAnders, waardeUitQuote(q), objects)
+  if (ltv) out.ltv = ltv
+  return out
+}
+
+/**
+ * What a row takes from a saved termsheet (the data of the form). A termsheet
+ * names no value of the objects, so the LTV is worked out with `waarde`, the
+ * value in the quote-mail of the same aanvraag, and left alone without one.
+ */
+export function leningVeldenUitTermsheet(termsheetData: unknown, waarde = 0): LeningPatch {
+  if (!termsheetData || typeof termsheetData !== "object") return {}
+  const t = termsheetData as Record<string, unknown>
+  const out: LeningPatch = {}
+
+  const delen = Array.isArray(t.leningdelen) ? t.leningdelen : []
+  const hoofdsom = delen.length ? leningdelenTotal(delen as never) : loanPartsBaseTotal(Array.isArray(t.loanParts) ? (t.loanParts as never) : [])
+  if (Number.isFinite(hoofdsom) && hoofdsom > 0) out.hoofdsom = Math.min(Math.round(hoofdsom), LENING_LIMITS.hoofdsom)
+  const duur = parseDuur(tekst(t.looptijd))
+  if (duur !== null && duur <= LENING_LIMITS.duur) out.duurMaanden = duur
+  const rente = positief(t.rentePct)
+  if (rente !== null && rente <= LENING_LIMITS.rente) out.brutoRente = round3(rente)
+
+  const objects = objectenVan(t.objects)
+  const zekerheid = rangen(objects)
+  if (zekerheid) out.zekerheid = zekerheid
+  const ltv = out.hoofdsom ? ltvTekst(out.hoofdsom, waarde, objects) : ""
+  if (ltv) out.ltv = ltv
+  return out
+}
+
+// What is kept on the aanvraag of its last saved termsheet (`termsheet`), so
+// the card in Beheer and a new row know the terms without opening the document.
+export interface TermsheetStand {
+  docId: string
+  naam: string
+  savedAt: string
+  savedBy: string
+  velden: LeningPatch
+}
+
+/** The fields of a stored TermsheetStand, read back defensively. */
+function veldenUitStand(v: unknown): LeningPatch {
+  if (!v || typeof v !== "object") return {}
+  const r = v as Record<string, unknown>
+  const out: LeningPatch = {}
+  if (positief(r.hoofdsom) !== null) out.hoofdsom = Math.round(r.hoofdsom as number)
+  if (positief(r.duurMaanden) !== null) out.duurMaanden = Math.round(r.duurMaanden as number)
+  if (positief(r.brutoRente) !== null) out.brutoRente = r.brutoRente as number
+  if (tekst(r.zekerheid)) out.zekerheid = tekst(r.zekerheid).slice(0, LENING_LIMITS.short)
+  if (tekst(r.ltv)) out.ltv = tekst(r.ltv).slice(0, LENING_LIMITS.short)
+  return out
+}
+
+// The part of an aanvraag a row is filled from. `quote` is the saved quote-mail
+// (lib/generators/quote-generator.ts) and `termsheet` what is kept of the last
+// saved termsheet, when there is one.
 export interface AanvraagForLening {
   naam?: unknown
   bedrijfsnaam?: unknown
   leningBedrag?: unknown
   looptijd?: unknown
-  quote?: { data?: { loanAmount?: unknown; looptijdMaanden?: unknown; rentePct?: unknown; objects?: unknown } } | null
+  quote?: { savedAt?: unknown; data?: unknown } | null
+  termsheet?: { savedAt?: unknown; velden?: unknown } | null
 }
 
 /**
- * A new row from an aanvraag. The saved quote-mail goes first, because that is
- * what was offered; otherwise what the adviser filled in. Whatever is not known
- * stays empty and is filled in on the overview.
+ * The terms of an aanvraag as they stand now: what the adviser asked for, with
+ * the saved quote-mail and the saved termsheet laid over it. Of those two the
+ * one that was saved last goes first, because that is the latest word.
+ * `bron` says where the amount comes from.
+ */
+export function actueleCondities(a: AanvraagForLening): { velden: LeningPatch; bron: "aanvraag" | "quote" | "termsheet"; op: string } {
+  const quote = a.quote && typeof a.quote === "object" ? a.quote : null
+  const termsheet = a.termsheet && typeof a.termsheet === "object" ? a.termsheet : null
+  const quoteOp = tekst(quote?.savedAt)
+  const termsheetOp = tekst(termsheet?.savedAt)
+
+  const basis: LeningPatch = {}
+  const gevraagd = parseBedrag(tekst(a.leningBedrag))
+  if (gevraagd !== null && gevraagd > 0) basis.hoofdsom = Math.min(gevraagd, LENING_LIMITS.hoofdsom)
+  const duur = parseDuur(tekst(a.looptijd))
+  if (duur !== null && duur <= LENING_LIMITS.duur) basis.duurMaanden = duur
+
+  const uitQuote = quote ? leningVeldenUitQuote(quote.data, basis.hoofdsom ?? 0) : {}
+  const uitTermsheet = termsheet ? veldenUitStand(termsheet.velden) : {}
+  const termsheetLaatst = !!termsheet && termsheetOp >= quoteOp
+  const velden = termsheetLaatst ? { ...basis, ...uitQuote, ...uitTermsheet } : { ...basis, ...uitTermsheet, ...uitQuote }
+
+  const heeft = (v: LeningPatch) => Object.keys(v).length > 0
+  const bron = termsheetLaatst && heeft(uitTermsheet) ? "termsheet" : heeft(uitQuote) ? "quote" : heeft(uitTermsheet) ? "termsheet" : "aanvraag"
+  return { velden, bron, op: bron === "termsheet" ? termsheetOp : bron === "quote" ? quoteOp : "" }
+}
+
+/**
+ * A row for an aanvraag, as it stands now: the terms of actueleCondities, and
+ * the ticks Quote and Termsheet for a quote-mail and a termsheet that are
+ * saved. Whatever is not known stays empty and is filled in on the overview.
  */
 export function leningFromAanvraag(a: AanvraagForLening): LeningFields {
-  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "")
-  const q = a.quote && typeof a.quote === "object" && a.quote.data && typeof a.quote.data === "object" ? a.quote.data : null
-  const positive = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null)
-
-  const hoofdsom = positive(q?.loanAmount) ?? parseBedrag(text(a.leningBedrag)) ?? 0
-  const duurMaanden = positive(q?.looptijdMaanden) ?? parseDuur(text(a.looptijd))
-  const rente = positive(q?.rentePct)
-
-  const objects = Array.isArray(q?.objects) ? (q!.objects as Record<string, unknown>[]).filter((o) => o && typeof o === "object") : []
-  const ranks = [...new Set(objects.map((o) => text(o.hypotheekRank)).filter(Boolean))]
-  const waarde = objects.reduce((sum, o) => sum + (positive(o.waarde) ?? 0), 0)
-  const ltv = hoofdsom > 0 && waarde > 0 ? `${Math.round((hoofdsom / waarde) * 100)}%` : ""
-
+  const { velden } = actueleCondities(a)
   return {
     ...EMPTY_LENING,
-    project: (text(a.bedrijfsnaam) || text(a.naam)).slice(0, LENING_LIMITS.project),
-    hoofdsom: Math.min(Math.round(hoofdsom), LENING_LIMITS.hoofdsom),
-    brutoRente: rente !== null && rente <= LENING_LIMITS.rente ? rente : null,
-    duurMaanden: duurMaanden !== null && duurMaanden <= LENING_LIMITS.duur ? Math.round(duurMaanden) : null,
-    zekerheid: ranks.join(" en ").slice(0, LENING_LIMITS.short),
-    ltv,
+    project: (tekst(a.bedrijfsnaam) || tekst(a.naam)).slice(0, LENING_LIMITS.project),
+    ...velden,
+    quote: !!a.quote && typeof a.quote === "object" && !!tekst(a.quote.savedAt),
+    termsheet: !!a.termsheet && typeof a.termsheet === "object" && !!tekst(a.termsheet.savedAt),
   }
 }
 

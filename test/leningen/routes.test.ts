@@ -134,6 +134,7 @@ async function main() {
   ok("filled from the saved quote-mail, not from what was sent along",
     j.lening.project === "Jan Voorbeeld" && j.lening.hoofdsom === 400000 && j.lening.brutoRente === 8.5 && j.lening.duurMaanden === 36 && j.lening.zekerheid === "1e" && j.lening.ltv === "50%", JSON.stringify(j.lening))
   ok("the row knows its aanvraag", stored(L3)?.aanvraagId === "A1")
+  ok("a saved quote-mail ticks Quote on the new row, and the row has the status of the aanvraag", j.lening.quote === true && j.lening.termsheet === false && j.lening.aanvraagStatus === "ingediend")
   ok("the aanvraag itself is untouched", JSON.stringify(fakeDb.read("aanvragen", "A1")) === aanvraagBefore && fakeDb.writes.every((w) => !w.path.startsWith("aanvragen/")))
   ok("the log names the aanvraag", logged("lening_created").some((a) => a.targetId === L3 && a.details?.aanvraagId === "A1"))
 
@@ -163,8 +164,11 @@ async function main() {
   ok("a row that does not exist: 404, nothing created", r.status === 404 && stored("bestaat-niet") === undefined)
   r = await patch(L1, ADMIN, {})
   ok("an empty change: 400", r.status === 400)
+  r = await patch(L1, ADMIN, { nettoRente: 5 })
+  ok("only fields that are not of the form: 400", r.status === 400 && !("nettoRente" in (stored(L1) || {})))
+  // Linking a row to an aanvraag is tested in koppeling.test.ts.
   r = await patch(L1, ADMIN, { nettoRente: 5, aanvraagId: "A2" })
-  ok("only fields that are not of the form: 400", r.status === 400 && stored(L1)?.aanvraagId === "" && !("nettoRente" in (stored(L1) || {})))
+  ok("an aanvraag that has a row cannot be linked to a second one: 409", r.status === 409 && stored(L1)?.aanvraagId === "" && !("nettoRente" in (stored(L1) || {})))
   r = await patch(L1, ADMIN, { status: "klaar" })
   ok("an unknown status: 400", r.status === 400)
   r = await patch(L1, ADMIN, { project: "" })
@@ -248,6 +252,58 @@ async function main() {
   ok("logged, with the name", logged("lening_deleted").length === 1 && logged("lening_deleted")[0].details?.project === "Jan Voorbeeld")
   r = await post(ADMIN, { aanvraagId: "A1" })
   ok("after removing, the aanvraag can be put on the overview again", r.status === 200)
+
+  /* ---------- the stand: what the screen on the wall asks every minute ---------- */
+  const standOf = async (token?: string) => list(req("GET", "/api/admin/leningen?alleen=stand", token))
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 3))
+  r = await standOf(undefined)
+  ok("the stand without login: refused", r.status === 401)
+  r = await standOf(ADVISER)
+  ok("an adviser cannot read the stand", r.status === 401)
+  r = await standOf(ADMIN)
+  j = await r.json()
+  const stand0 = j.stand as number
+  ok("the stand is a number and comes without the list", r.status === 200 && typeof stand0 === "number" && stand0 > 0 && !("leningen" in j))
+  j = await (await get(ADMIN)).json()
+  ok("the list carries the same stand", j.stand === stand0 && Array.isArray(j.leningen))
+  fakeDb.failures = { "query:leningen": 1 }
+  r = await standOf(ADMIN)
+  ok("asking the stand does not read the list", r.status === 200)
+  ok("and the next read of the list is the one that fails", (await get(ADMIN)).status === 500)
+  fakeDb.failures = {}
+  fakeDb.writes = []
+  await standOf(ADMIN); await get(ADMIN)
+  ok("reading changes nothing, so the stand stays", fakeDb.writes.length === 0 && (await (await standOf(ADMIN)).json()).stand === stand0)
+
+  await pause()
+  await patch(L2, ADMIN, { gefund: true })
+  const stand1 = (await (await standOf(ADMIN)).json()).stand as number
+  ok("a tick moves the stand", stand1 > stand0)
+  await pause()
+  r = await post(ADMIN, { project: "Derde Voorbeeld" })
+  const L6 = (await r.json()).lening.id as string
+  const stand2 = (await (await standOf(ADMIN)).json()).stand as number
+  ok("a new row moves the stand", stand2 > stand1)
+  await pause()
+  await patch(L6, ADMIN, { status: "archief" })
+  const stand3 = (await (await standOf(ADMIN)).json()).stand as number
+  ok("the archive moves the stand", stand3 > stand2)
+  await pause()
+  await del(L6, ADMIN)
+  const stand4 = (await (await standOf(ADMIN)).json()).stand as number
+  ok("removing moves the stand", stand4 > stand3)
+  await pause()
+  await patch(L2, ADMIN, { brutoRente: "veel" }); await patch("bestaat-niet", ADMIN, { gefund: true }); await del(L2, ADMIN); await post(ADMIN, { hoofdsom: "300k" })
+  ok("a refused change leaves the stand", (await (await standOf(ADMIN)).json()).stand === stand4)
+
+  fakeDb.failures = { "get:meta": 1 }
+  r = await get(ADMIN)
+  j = await r.json()
+  ok("when the stand cannot be read the list still comes, without a stand", r.status === 200 && Array.isArray(j.leningen) && j.stand === null)
+  fakeDb.failures = { "set:meta": 1 }
+  r = await patch(L2, ADMIN, { gefund: false })
+  ok("when the stand cannot be written the change itself still stands", r.status === 200 && stored(L2)?.gefund === false)
+  fakeDb.failures = {}
 
   /* ---------- when the database fails ---------- */
   fakeDb.failures = { "query:leningen": 1 }

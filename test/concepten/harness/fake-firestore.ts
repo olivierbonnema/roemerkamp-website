@@ -48,9 +48,10 @@ export class FakeDocRef {
     this.db.failIfAsked("get", this.collectionPath)
     return new FakeSnap(this, this.bucket().get(this.id))
   }
-  async set(data: Data) {
+  // `{ merge: true }` keeps the fields that are not named, as the real SDK does.
+  async set(data: Data, options?: { merge?: boolean }) {
     this.db.failIfAsked("set", this.collectionPath)
-    this.bucket().set(this.id, toStored(data))
+    this.bucket().set(this.id, options?.merge ? { ...(this.bucket().get(this.id) ?? {}), ...toStored(data) } : toStored(data))
     this.db.writes.push({ op: "set", path: this.path, data: toStored(data) })
   }
   async update(data: Data) {
