@@ -19,14 +19,12 @@ export function ArtikelHero({
   categorie,
   titel,
   intro,
-  auteur,
   datumIso,
   datumTekst,
 }: {
   categorie: string
   titel: ReactNode
   intro: string
-  auteur: string
   datumIso: string
   datumTekst: string
 }) {
@@ -42,9 +40,8 @@ export function ArtikelHero({
           <div className="w-16 h-1.5 bg-[#f75d20] mb-4" />
           <h1 className="text-[30px] md:text-[42px] font-serif font-normal text-white mb-5 leading-tight hyphens-auto [overflow-wrap:anywhere]">{titel}</h1>
           <p className="text-white/80 leading-relaxed text-lg">{intro}</p>
-          <div className="flex items-center gap-3 mt-6 text-white/60 text-sm">
-            <span>{auteur}</span>
-            <span>&middot;</span>
+          {/* Only the date. The name of the author stood here until 2 December 2026 and was taken off. */}
+          <div className="mt-6 text-white/60 text-sm">
             <time dateTime={datumIso}>{datumTekst}</time>
           </div>
         </div>

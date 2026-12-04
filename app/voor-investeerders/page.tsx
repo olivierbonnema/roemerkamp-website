@@ -10,6 +10,11 @@ import { pageMetadata } from '@/lib/seo'
 // Short on purpose (Olivier, 30 November 2026: far more minimal, like the home
 // page; no tables; nothing twice). The figures stand in the grid, once.
 //
+// 2 December 2026, feedback of the partners passed on by Olivier: the return is
+// "Van 6% tot 9% per jaar", the loan-to-value "Gemiddeld 65%" with "Tussen de
+// 40% en maximaal 75%" under it, and "Hoe het werkt" is their text, followed by
+// the sentence on eight years.
+//
 // The risks stay on the page in full, right beside the security: a page that
 // offers a return has to name what can go wrong as plainly as what protects
 // the investor. What was cut from the risks is only what we do to limit them.
@@ -17,15 +22,15 @@ import { pageMetadata } from '@/lib/seo'
 export const metadata: Metadata = pageMetadata({
   path: "/voor-investeerders",
   title: "Investeren in vastgoedleningen",
-  description: "Investeren in vastgoedleningen vanaf €100.000, hypothecair gedekt op Nederlands vastgoed. Rendement vanaf 6,5% per jaar. Inclusief de risico's.",
+  description: "Investeren in vastgoedleningen vanaf €100.000, hypothecair gedekt op Nederlands vastgoed. Rendement van 6% tot 9% per jaar. Inclusief de risico's.",
 })
 
 const feiten: Fact[] = [
-  { label: 'Rendement', value: 'Vanaf 6,5% per jaar', note: 'Een vaste rente. Het percentage verschilt per lening en hangt af van het risico.' },
+  { label: 'Rendement', value: 'Van 6% tot 9% per jaar', note: 'Een vaste rente. Het percentage verschilt per lening en hangt af van het risico.' },
   { label: 'Uitkering', value: 'Maandelijks', note: 'Via een onafhankelijke Stichting.' },
   { label: 'Inleg', value: 'Vanaf €100.000 per lening', note: 'Geheel of samen met andere investeerders.' },
   { label: 'Looptijd', value: '6 tot 60 maanden', note: 'Aan het einde ontvangt u de hoofdsom terug.' },
-  { label: 'Loan-to-value', value: 'Doorgaans tot 70%', note: 'Maximaal 75%, berekend over de totale schuld op het pand.' },
+  { label: 'Loan-to-value', value: 'Gemiddeld 65%', note: 'Tussen de 40% en maximaal 75%, berekend over de totale schuld op het pand.' },
   { label: 'Zekerheid', value: '1e of opvolgend hypotheekrecht', note: 'Op vastgoed in Nederland, ingeschreven bij het Kadaster.' },
 ]
 
@@ -83,17 +88,16 @@ export default function VoorInvesteerdersPage() {
         image={{ src: '/images/over-ons-section.jpg', alt: 'Het kantoor van Lange & Partners aan de Wilhelminastraat in Haarlem' }}
       >
         <Text>
-          Een ondernemer, belegger of DGA heeft een financiering nodig die de bank niet verstrekt. Het vastgoed is er
-          wel. Lange &amp; Partners beoordeelt de aanvraag op het onderpand, de betaalbaarheid en de exit, vanuit meer
-          dan 50 jaar ervaring in de bancaire sector.
+          Iemand zoekt een financiering die een bank niet wil of kan verstrekken. Vervolgens wordt deze
+          financieringsaanvraag bij Lange &amp; Partners ingediend.
         </Text>
         <Text>
-          Alleen een lening die door die beoordeling komt, leggen wij aan u voor. U krijgt elke aanvraag te zien en
-          kiest zelf of u meedoet. Er is geen fonds en geen verplichting.
+          Als de aanvraag voldoet aan de strenge criteria van Lange &amp; Partners, dan wordt deze financiering
+          toegezegd.
         </Text>
         <Text>
-          Lange &amp; Partners en de Stichting regelen de administratie, de rentebetalingen en het contact met de
-          leningnemer. Als investeerder blijft u anoniem.
+          Vervolgens kunnen de investeerders inschrijven voor een bedrag van minimaal €100.000. Zij ontvangen
+          maandelijks een rentevergoeding.
         </Text>
         <Text>
           Sinds acht jaar brengen wij leningen onder bij investeerders, inmiddels voor meer dan 200 miljoen euro.

@@ -123,7 +123,7 @@ export default function OnderhandseHypotheekPage() {
       <PageSection id="investeerder" heading="Bent u vermogend particulier en overweegt u te investeren?">
         <Text className="mt-6 max-w-3xl">
           De andere kant van een onderhandse hypotheek is de investeerder. Dat is een vermogend particulier die een lening
-          financiert met een hypotheekrecht op vastgoed als zekerheid, tegen een rendement vanaf 6,5% per jaar. Lees hoe
+          financiert met een hypotheekrecht op vastgoed als zekerheid, tegen een rendement van 6% tot 9% per jaar. Lees hoe
           dat werkt op de pagina{' '}
           <Link href="/voor-investeerders" className="text-[#311e86] font-medium hover:underline">
             voor investeerders

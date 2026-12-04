@@ -53,7 +53,7 @@ export default function KostenNonBancaireHypotheekPage() {
         description={OMSCHRIJVING}
         url={`https://www.nonbancaireleningen.nl/berichten/${SLUG}`}
         datePublished="2026-05-15"
-        dateModified="2026-11-25"
+        dateModified="2026-12-02"
         authorName="Marco Lange"
       />
       <Header />
@@ -61,10 +61,9 @@ export default function KostenNonBancaireHypotheekPage() {
         <ArtikelHero
           categorie="Uitleg"
           titel="Wat kost een zakelijke hypotheek zonder bank?"
-          intro="De rente is hoger dan bij een bank en er zijn eenmalige kosten. Wat u betaalt, wanneer u het betaalt en wanneer dat het waard is."
-          auteur="Marco Lange"
+          intro="De rente is over het algemeen hoger dan bij een bank en er zijn eenmalige kosten. Wat u betaalt, wanneer u het betaalt en wanneer dat het waard is."
           datumIso="2026-05-15"
-          datumTekst="15 mei 2026, bijgewerkt 25 november 2026"
+          datumTekst="15 mei 2026, bijgewerkt 2 december 2026"
         />
 
         <TekstMetFoto kop="Waarom de rente hoger is dan bij een bank" foto="/images/nbl-villa.jpg" alt="Vrijstaande villa met een rieten dak">
@@ -80,9 +79,9 @@ export default function KostenNonBancaireHypotheekPage() {
             <A href={BRON_HYPOTHEEKRENTE}>gemiddeld ongeveer 4,3% met NHG en 4,7% zonder NHG</A>.
           </P>
           <P>
-            Daar staat tegenover dat wij het hele plaatje bekijken in plaats van langs een vaste norm te toetsen, dat
-            de doorlooptijd weken is in plaats van maanden en dat er ruimte is voor situaties die een bank niet
-            bedient.
+            Daar staat tegenover dat Lange &amp; Partners financieringen op korte termijn tot stand kan brengen,
+            waardoor projecten wel verwezenlijkt kunnen worden. Financieringen kunnen vaak op zeer korte termijn
+            doorgang vinden, mits ze aan de selectiecriteria voldoen.
           </P>
         </TekstMetFoto>
 
