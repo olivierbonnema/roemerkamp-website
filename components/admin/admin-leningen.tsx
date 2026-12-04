@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Archive, Check, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
+import { Archive, Check, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
   ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN,
@@ -9,11 +9,13 @@ import {
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
   type Lening, type LeningFase, type LeningStatus,
 } from "@/lib/leningen"
+import { LeningenScherm } from "./leningen-scherm"
 
 // Beheer > Dashboard: the whiteboard of the office on screen. One row per loan
 // that is being prepared, in three phases (termsheet afgegeven, quote verstuurd,
 // recent ontvangen), the nearest passeerdatum on top. Data: /api/admin/leningen.
-// How it works: lib/leningen.ts.
+// How it works: lib/leningen.ts. The button "Volledig scherm" shows the loans
+// alone, for the television in the office: leningen-scherm.tsx.
 
 // The form keeps everything as text, so "300k" and "7,5" can be typed as on
 // the board. The server reads and checks it (sanitizeLening).
@@ -175,18 +177,40 @@ export function AdminLeningen() {
   const [saving, setSaving] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  // The view for the screen on the wall, and when the list was last read.
+  const [scherm, setScherm] = useState(false)
+  const [bijgewerkt, setBijgewerkt] = useState<Date | null>(null)
 
   async function load() {
     const data = await api("GET", "/api/admin/leningen")
     setLeningen(Array.isArray(data.leningen) ? (data.leningen as Lening[]) : [])
+    setBijgewerkt(new Date())
   }
+
+  // The browser goes to full screen from the click itself, where it is allowed.
+  // Where it is not, the view still covers the whole window.
+  function openScherm() {
+    setError("")
+    setScherm(true)
+    const el = document.documentElement
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => { /* the view covers the window */ })
+  }
+
+  function closeScherm() {
+    setScherm(false)
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => { /* already left */ })
+  }
+
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
       try {
         const data = await api("GET", "/api/admin/leningen")
-        if (!cancelled) setLeningen(Array.isArray(data.leningen) ? (data.leningen as Lening[]) : [])
+        if (!cancelled) {
+          setLeningen(Array.isArray(data.leningen) ? (data.leningen as Lening[]) : [])
+          setBijgewerkt(new Date())
+        }
       } catch {
         if (!cancelled) setLoadError("De leningen konden niet worden geladen.")
       } finally {
@@ -202,6 +226,54 @@ export function AdminLeningen() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [editing, saving])
+
+  // While the view for the screen is open: the list is read again every minute,
+  // so a new loan shows by itself. Esc and leaving the full screen of the
+  // browser close the view. The screen is asked to stay awake.
+  useEffect(() => {
+    if (!scherm) return
+    const lees = () => {
+      api("GET", "/api/admin/leningen")
+        .then((data) => {
+          if (Array.isArray(data.leningen)) { setLeningen(data.leningen as Lening[]); setBijgewerkt(new Date()) }
+        })
+        .catch(() => { /* the list on screen stays until the next try */ })
+    }
+    const timer = window.setInterval(lees, 60_000)
+
+    const onFullscreen = () => { if (!document.fullscreenElement) setScherm(false) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      setScherm(false)
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => { /* already left */ })
+    }
+    document.addEventListener("fullscreenchange", onFullscreen)
+    window.addEventListener("keydown", onKey)
+
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+
+    type Lock = { release: () => Promise<void> }
+    const wake = (navigator as Navigator & { wakeLock?: { request: (type: "screen") => Promise<Lock> } }).wakeLock
+    let lock: Lock | null = null
+    let stopped = false
+    const blijfWakker = () => {
+      if (!wake || document.visibilityState !== "visible") return
+      wake.request("screen").then((l) => { if (stopped) l.release().catch(() => {}); else lock = l }).catch(() => { /* not allowed, the screen follows its own setting */ })
+    }
+    blijfWakker()
+    document.addEventListener("visibilitychange", blijfWakker)
+
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+      document.removeEventListener("fullscreenchange", onFullscreen)
+      window.removeEventListener("keydown", onKey)
+      document.removeEventListener("visibilitychange", blijfWakker)
+      document.body.style.overflow = overflow
+      if (lock) lock.release().catch(() => {})
+    }
+  }, [scherm])
 
   if (loading) {
     return <div className="flex justify-center py-16"><div className="w-6 h-6 border-2 border-[#311E86] border-t-transparent rounded-full animate-spin" /></div>
@@ -345,6 +417,10 @@ export function AdminLeningen() {
 
   const brutoForm = parsePct(form.brutoRente)
 
+  if (scherm) {
+    return <LeningenScherm leningen={active} perFase={perFase} totals={totals} today={today} bijgewerkt={bijgewerkt} onClose={closeScherm} />
+  }
+
   return (
     <div>
       {/* First the three steps a loan goes through, then the whole and the funding. */}
@@ -370,8 +446,16 @@ export function AdminLeningen() {
           </button>
         ))}
         <button
+          onClick={openScherm}
+          title="Alleen de leningen met een termsheet of een quote en de totalen, op het hele scherm"
+          className="ml-auto px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors inline-flex items-center gap-1.5"
+        >
+          <Maximize2 size={14} />
+          Volledig scherm
+        </button>
+        <button
           onClick={() => openForm(null)}
-          className="ml-auto px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-[#F75D20] text-white hover:bg-[#e04d15] transition-colors inline-flex items-center gap-1.5"
+          className="px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-[#F75D20] text-white hover:bg-[#e04d15] transition-colors inline-flex items-center gap-1.5"
         >
           <Plus size={15} />
           Lening toevoegen
