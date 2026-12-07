@@ -274,18 +274,18 @@ async function main() {
   activity.length = 0
   r = await aanvraagPatch(B, { status: "afgewezen" })
   row = rijVan(B)
-  ok("status Afgewezen by hand: the row leaves the overview", r.status === 200 && row.status === "archief" && row.archiefReden === "afgewezen" && row.archivedAt instanceof Date && row.aanvraagStatus === "afgewezen")
+  ok("status Afgewezen by hand: the row leaves the overview, to the list Afgevallen", r.status === 200 && row.status === "archief" && row.lijst === "afgevallen" && row.archiefReden === "afgewezen" && row.archivedAt instanceof Date && row.aanvraagStatus === "afgewezen")
   ok("logged as moved to the archive by the rejection", logged("lening_archived").length === 1 && logged("lening_archived")[0].details.door === "aanvraag afgewezen")
   r = await aanvraagPatch(B, { status: "in_behandeling" })
   row = rijVan(B)
-  ok("the status is changed again: the row is back on the overview", row.status === "actief" && !("archiefReden" in row) && !("archivedAt" in row) && row.aanvraagStatus === "in_behandeling")
+  ok("the status is changed again: the row is back on the overview", row.status === "actief" && !("lijst" in row) && !("archiefReden" in row) && !("archivedAt" in row) && row.aanvraagStatus === "in_behandeling")
   ok("logged as back", logged("lening_restored").length === 1)
 
   // A colleague moves the row by hand: the server leaves it where it was put.
   await leningPatch(row.id, { status: "archief" })
   await aanvraagPatch(B, { status: "afgewezen" })
   await aanvraagPatch(B, { status: "goedgekeurd" })
-  ok("a row a colleague archived stays in the archive when the status changes", rijVan(B).status === "archief" && rijVan(B).aanvraagStatus === "goedgekeurd")
+  ok("a row a colleague put under Gefund stays there when the status changes", rijVan(B).status === "archief" && rijVan(B).lijst === "gefund" && rijVan(B).aanvraagStatus === "goedgekeurd")
   await leningPatch(row.id, { status: "actief" })
   await aanvraagPatch(B, { status: "afgewezen" })
   ok("rejected again: to the archive", rijVan(B).status === "archief" && rijVan(B).archiefReden === "afgewezen")
@@ -311,7 +311,7 @@ async function main() {
   activity.length = 0
   r = await aanvraagDelete(D)
   ok("the aanvraag is removed", r.status === 200 && aanvraag(D) === undefined)
-  ok("its row goes to the archive and says why", rijVan(D).status === "archief" && rijVan(D).archiefReden === "verwijderd" && rijVan(D).aanvraagStatus === "verwijderd" && rijVan(D).project === "Jan Voorbeeld")
+  ok("its row goes to the list Afgevallen and says why", rijVan(D).status === "archief" && rijVan(D).lijst === "afgevallen" && rijVan(D).archiefReden === "verwijderd" && rijVan(D).aanvraagStatus === "verwijderd" && rijVan(D).project === "Jan Voorbeeld")
   ok("logged", logged("lening_archived").length === 1 && logged("lening_archived")[0].details.door === "aanvraag verwijderd")
 
   /* ---------- an aanvraag from before this existed ---------- */

@@ -35,13 +35,14 @@ import {
 // cross. The data, the reading every minute and the full screen of the browser
 // are in admin-leningen.tsx.
 //
-// Size: the view is drawn at a fixed width and scaled to the window, so it
-// fills a television and a laptop alike. Every row is one line high. When the
-// rows do not fit under each other, the view is drawn wider (and so scaled
-// smaller) until they do; beyond the widest it scrolls.
+// Size: the view is drawn 1440 px wide and scaled to the width of the window,
+// so it fills a television and a laptop alike and the rows keep their size.
+// What does not fit under each other is reached by scrolling (Olivier,
+// 2026-12-07: "Maak de aanvraagregels groter en zorg dat je kan scrollen.
+// Zodat het niet allemaal in 1 scherm hoeft te passen"). Before that the view
+// was drawn wider, and so smaller, until everything fitted on one screen.
 
-const SMAL = 1440
-const BREED = 2400
+const BREEDTE = 1440
 
 const FASE_DOT: Record<LeningFase, string> = {
   termsheet: "bg-[#1E3A5F]",
@@ -57,10 +58,13 @@ const STAPPEN = [
   { key: "gefund", label: "Gefund" },
 ] as const
 
-// The columns of every table: the project takes what is left, every other
-// column is at least its width in the design and grows with its widest text.
+// The columns of every table: every column is at least its width in the design
+// and grows with its widest text. The column of the project is as wide as the
+// longest name (Olivier, 2026-12-07: too much room between the name and the
+// hoofdsom); a remark does not make it wider and shows as far as there is room
+// beside the name. What is left of the width is spread between the columns.
 const KOLOMMEN = [
-  "minmax(200px, 1fr)",          // project
+  "minmax(220px, max-content)",  // project: as wide as the longest name, so the amount stands close to it
   "minmax(122px, max-content)",  // hoofdsom
   ...STAPPEN.map(() => "minmax(62px, max-content)"),
   "minmax(84px, max-content)",   // rente leningnemer
@@ -115,25 +119,22 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
   /** The loans of the overview (not the archive), already in order. */
   leningen: Lening[]
   perFase: Record<LeningFase, { aantal: number; hoofdsom: number }>
-  totals: { aantal: number; hoofdsom: number; gefund: number; nogTeFunden: number }
+  totals: { aantal: number; hoofdsom: number; gefund: number; nogTeFunden: number; nogTeFundenAantal: number }
   today: string
   bijgewerkt: Date | null
   onClose: () => void
 }) {
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
-  const [maat, setMaat] = useState({ breedte: SMAL, schaal: 1, hoogte: 0 })
+  const [maat, setMaat] = useState({ schaal: 1, hoogte: 0 })
 
   useEffect(() => {
     const pas = () => {
       const o = outer.current
       const i = inner.current
-      if (!o || !i || !i.offsetHeight || !o.clientHeight) return
-      // Wide enough that the content, scaled to the width of the window, is not higher than the window.
-      const nodig = Math.ceil((i.offsetHeight * o.clientWidth) / o.clientHeight)
-      const breedte = Math.min(BREED, Math.max(SMAL, nodig))
-      const schaal = o.clientWidth / breedte
-      setMaat((m) => (Math.abs(m.breedte - breedte) < 2 && Math.abs(m.schaal - schaal) < 0.001 && m.hoogte === i.offsetHeight ? m : { breedte, schaal, hoogte: i.offsetHeight }))
+      if (!o || !i || !i.offsetHeight || !o.clientWidth) return
+      const schaal = o.clientWidth / BREEDTE
+      setMaat((m) => (Math.abs(m.schaal - schaal) < 0.001 && m.hoogte === i.offsetHeight ? m : { schaal, hoogte: i.offsetHeight }))
     }
     pas()
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(pas)
@@ -146,11 +147,12 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
     const dagen = l.passeerDatum && !(l.passeerTekst && passeerIsSchatting(l.passeerTekst)) ? dagenTot(l.passeerDatum, today) : null
     return (
       <div key={l.id} role="row" data-lening={l.id} className={`${SUBGRID} items-center border-b border-gray-100 last:border-b-0`}>
-        <div role="cell" data-kolom="project" className={`${TD} pl-6 min-w-0 overflow-hidden text-ellipsis`}>
+        <div role="cell" data-kolom="project" className={`${TD} pl-6 min-w-0 flex items-baseline`}>
           {/* Not bold and half see-through on purpose (Olivier, 2026-12-07): the screen hangs
               in the office, and a name must not be readable from across the room. */}
-          <span data-naam className="font-normal text-gray-900/45">{l.project}</span>
-          {l.opmerking && <span className="ml-2.5 text-[13px] text-gray-500">{l.opmerking}</span>}
+          <span data-naam className="min-w-0 overflow-hidden text-ellipsis font-normal text-gray-900/45">{l.project}</span>
+          {/* Width 0 and growing: the remark takes the room that is left and asks for none. */}
+          {l.opmerking && <span data-opmerking className="w-0 grow min-w-0 overflow-hidden text-ellipsis ml-2.5 text-[13px] text-gray-500">{l.opmerking}</span>}
         </div>
         <div role="cell" className={`${TD} text-right tabular-nums font-semibold text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || GEEN}</div>
         {STAPPEN.map((s) => (
@@ -179,7 +181,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
   return (
     <div ref={outer} data-volledig-scherm className="fixed inset-0 z-[10000] bg-[#f8f8fa] overflow-x-hidden overflow-y-auto">
       <div style={{ height: maat.hoogte * maat.schaal }}>
-        <div ref={inner} style={{ width: maat.breedte, transform: `scale(${maat.schaal})`, transformOrigin: "top left" }}>
+        <div ref={inner} style={{ width: BREEDTE, transform: `scale(${maat.schaal})`, transformOrigin: "top left" }}>
           <header className="bg-[#1E3A5F] px-10 h-[76px] flex items-center gap-7">
             <Image src="/images/lange-logo.svg" alt="Lange & Partners" width={220} height={55} className="h-[54px] w-auto brightness-0 invert" priority />
             <span className="w-px h-9 bg-white/20" aria-hidden="true" />
@@ -199,10 +201,10 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
               <Totaal label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
               <Totaal label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
               <Totaal label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(leningen.filter((l) => l.gefund).length)} />
-              <Totaal label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={leningenTekst(leningen.filter((l) => !l.gefund).length)} />
+              <Totaal label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
             </div>
 
-            <div data-tabellen className="grid" style={{ gridTemplateColumns: KOLOMMEN }}>
+            <div data-tabellen className="grid justify-between" style={{ gridTemplateColumns: KOLOMMEN }}>
             {LENING_FASEN.map((fase) => {
               const rows = leningen.filter((l) => leningFase(l) === fase.id)
               const som = rows.reduce((sum, l) => sum + l.hoofdsom, 0)

@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
       if (!existing.empty) {
         const inArchive = existing.docs.every((d) => d.data()?.status === "archief")
         return NextResponse.json(
-          { error: inArchive ? "Deze aanvraag staat al in het archief van het leningenoverzicht." : "Deze aanvraag staat al op het leningenoverzicht.", id: existing.docs[0].id },
+          { error: inArchive ? "Deze aanvraag staat al bij Gefund of Afgevallen op het leningenoverzicht." : "Deze aanvraag staat al op het leningenoverzicht.", id: existing.docs[0].id },
           { status: 409 },
         )
       }

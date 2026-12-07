@@ -30,6 +30,24 @@ export const LENINGEN_COLLECTION = "leningen"
 
 export type LeningStatus = "actief" | "archief"
 
+// A row that left the overview stands in one of two lists (Olivier,
+// 2026-12-07: "Dat moeten 'Overzicht', 'Gefund' en Afgevallen/afgewezen of iets
+// dergelijks"): "gefund" for a loan that went through, "afgevallen" for one
+// that did not (withdrawn, rejected, the aanvraag removed). Stored as `lijst`
+// beside `status: "archief"`. A row that was archived before the lists existed
+// has no `lijst`: lijstVan reads it from why it was archived.
+export type LeningLijst = "gefund" | "afgevallen"
+export const LENING_LIJSTEN: { id: LeningLijst; label: string; leeg: string }[] = [
+  { id: "gefund", label: "Gefund", leeg: "Nog geen leningen. Een lening komt hier als hij is gefund en gepasseerd." },
+  { id: "afgevallen", label: "Afgevallen", leeg: "Nog geen leningen. Een lening komt hier als hij niet doorgaat of is afgewezen." },
+]
+
+/** The list of a stored row that is not on the overview. */
+export function lijstVan(d: { lijst?: unknown; archiefReden?: unknown }): LeningLijst {
+  if (d.lijst === "gefund" || d.lijst === "afgevallen") return d.lijst
+  return d.archiefReden === "afgewezen" || d.archiefReden === "verwijderd" ? "afgevallen" : "gefund"
+}
+
 export interface LeningFields {
   project: string
   hoofdsom: number
@@ -72,6 +90,8 @@ export interface Lening extends LeningFields {
   // Why the server put the row in the archive ("afgewezen", "verwijderd"),
   // "" when a colleague did or when it is on the overview.
   archiefReden: string
+  // The list a row that left the overview stands in, "" on the overview.
+  lijst: LeningLijst | ""
   createdAt: string | null
   updatedAt: string | null
   archivedAt: string | null
@@ -429,6 +449,7 @@ export function leningFromStored(id: string, d: Record<string, unknown>, toIso: 
     kantoor: text(d.kantoor),
     indiener: text(d.indiener),
     archiefReden: text(d.archiefReden),
+    lijst: d.status === "archief" ? lijstVan(d) : "",
     createdAt,
     updatedAt: toIso(d.updatedAt),
     archivedAt: toIso(d.archivedAt),
@@ -449,12 +470,18 @@ export interface LeningTotals {
   hoofdsom: number
   gefund: number
   nogTeFunden: number
+  nogTeFundenAantal: number
 }
 
-export function leningTotals(rows: Pick<Lening, "hoofdsom" | "gefund">[]): LeningTotals {
+export function leningTotals(rows: Pick<Lening, "hoofdsom" | "gefund" | "termsheet">[]): LeningTotals {
   const hoofdsom = rows.reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
   const gefund = rows.filter((r) => r.gefund).reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
-  return { aantal: rows.length, hoofdsom, gefund, nogTeFunden: hoofdsom - gefund }
+  // Still to fund: the loans with a termsheet whose money is not committed yet
+  // (Olivier, 2026-12-07: "het tegeltje nog te funden moet alleen het bedrag
+  // staan van de openstaande termsheets"). Before, it was every loan that was
+  // not funded, the quotes and the new aanvragen included.
+  const open = rows.filter((r) => r.termsheet && !r.gefund)
+  return { aantal: rows.length, hoofdsom, gefund, nogTeFunden: open.reduce((sum, r) => sum + (r.hoofdsom || 0), 0), nogTeFundenAantal: open.length }
 }
 
 /**

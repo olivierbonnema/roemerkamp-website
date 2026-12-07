@@ -46,7 +46,7 @@ const ACTION_LABELS: Record<string, string> = {
   concept_removed: "Concept door adviseur verwijderd",
   lening_created: "Lening op het overzicht gezet",
   lening_updated: "Lening bijgewerkt",
-  lening_archived: "Lening naar het archief",
+  lening_archived: "Lening van het overzicht af",
   lening_restored: "Lening terug op het overzicht",
   lening_deleted: "Lening verwijderd",
   kadaster_opgevraagd: "Kadaster opgevraagd",

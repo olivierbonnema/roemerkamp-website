@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
-import { LENINGEN_COLLECTION, sanitizeLening } from "@/lib/leningen"
+import { LENINGEN_COLLECTION, lijstVan, sanitizeLening } from "@/lib/leningen"
 import { leningenGewijzigd } from "@/lib/leningen-stand"
 import { koppelVelden } from "@/lib/lening-sync"
 
@@ -22,8 +22,10 @@ async function verifyAdmin(req: NextRequest) {
   }
 }
 
-// Change fields of a row, or move it: `{ status: "archief" }` after the notary,
-// `{ status: "actief" }` to put it back on the overview. `{ aanvraagId }` links
+// Change fields of a row, or move it: `{ status: "archief", lijst: "gefund" }`
+// for a loan that went through, `{ status: "archief", lijst: "afgevallen" }`
+// for one that did not, `{ status: "actief" }` to put it back on the overview.
+// Without `lijst` a row goes to "gefund", as a page from before the lists asks. `{ aanvraagId }` links
 // a row that was typed by hand to an aanvraag, so it follows that aanvraag from
 // then on (lib/lening-sync.ts); `{ aanvraagId: "" }` takes the link away.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -45,6 +47,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const status = body.status
   if (status !== undefined && status !== "actief" && status !== "archief") {
     return NextResponse.json({ error: "Ongeldige status." }, { status: 400 })
+  }
+  const lijst = body.lijst
+  if (lijst !== undefined && (status !== "archief" || (lijst !== "gefund" && lijst !== "afgevallen"))) {
+    return NextResponse.json({ error: "Ongeldige lijst." }, { status: 400 })
   }
   const koppel = body.aanvraagId
   if (koppel !== undefined && (typeof koppel !== "string" || koppel.includes("/"))) {
@@ -79,14 +85,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       Object.assign(update, { aanvraagId: "", aanvraagStatus: FieldValue.delete(), kantoor: FieldValue.delete(), indiener: FieldValue.delete() })
     }
 
-    const moved = status !== undefined && status !== currentStatus
+    // Leaving the overview, coming back to it, or going from the one list to the other.
+    const naarLijst = lijst === "afgevallen" ? "afgevallen" : "gefund"
+    const moved = status !== undefined && (status !== currentStatus || (status === "archief" && lijst !== undefined && lijstVan(current) !== naarLijst))
     if (moved && status === "archief") {
       update.status = "archief"
-      update.archivedAt = FieldValue.serverTimestamp()
+      update.lijst = naarLijst
+      if (currentStatus !== "archief") update.archivedAt = FieldValue.serverTimestamp()
     }
     if (moved && status === "actief") {
       update.status = "actief"
       update.archivedAt = FieldValue.delete()
+      if (current.lijst !== undefined) update.lijst = FieldValue.delete()
     }
     // A colleague moved the row: it is no longer where the server put it.
     if (moved && current.archiefReden !== undefined) update.archiefReden = FieldValue.delete()
@@ -106,7 +116,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         userEmail: admin.email || "",
         targetId: id,
         targetType: "lening",
-        details: { project },
+        details: { project, ...(status === "archief" ? { lijst: naarLijst } : {}) },
       })
     }
     const changed = [...Object.keys(checked.fields), ...(koppelt ? [koppel ? "gekoppeld aan aanvraag" : "losgemaakt van aanvraag"] : [])]
@@ -128,8 +138,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 }
 
-// Removing for good is only possible from the archive, so a row never
-// disappears from the overview with one wrong click.
+// Removing for good is only possible from one of the two lists, so a row
+// never disappears from the overview with one wrong click.
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await verifyAdmin(req)
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -140,7 +150,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const doc = await ref.get()
     if (!doc.exists) return NextResponse.json({ error: "Lening niet gevonden." }, { status: 404 })
     if (doc.data()?.status !== "archief") {
-      return NextResponse.json({ error: "Zet de lening eerst in het archief." }, { status: 400 })
+      return NextResponse.json({ error: "Zet de lening eerst bij Gefund of Afgevallen." }, { status: 400 })
     }
     await ref.delete()
     await leningenGewijzigd()
