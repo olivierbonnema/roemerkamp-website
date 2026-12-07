@@ -34,10 +34,14 @@
 // typed on the overview stays until the next quote-mail or termsheet is saved;
 // the last change wins.
 //
-// A row is only made by itself for a NEW aanvraag. An aanvraag from before this
-// existed gets its row with the button on its card, or by choosing the aanvraag
-// on a row that was typed by hand (the pencil), so a loan that already stands
-// on the overview does not appear twice.
+// Every aanvraag has a row (Olivier, 2026-12-07: "Haal de knop 'zet op
+// leningoverzicht' weg. Alle aanvragen die binnen komen in het portaal moeten
+// zichtbaar zijn"). A new aanvraag gets it when it is submitted. An aanvraag
+// that has none, because it is older than this or because that step failed,
+// gets it the next time a colleague opens Beheer > Aanvragen
+// (`rijenVoorAanvragen`). That happens once per aanvraag: the aanvraag keeps a
+// mark (`leningRij`), so a row a colleague removes or links elsewhere does not
+// come back by itself.
 //
 // Nothing here may ever break the action it follows: the aanvraag is saved, the
 // quote is saved, the status is changed. Every function catches its own errors.
@@ -110,8 +114,8 @@ async function log(action: "lening_created" | "lening_updated" | "lening_archive
 }
 
 /**
- * A row for an aanvraag, made by the server. Used for a new aanvraag and by the
- * button "Zet op leningenoverzicht". Returns the id of the new row. Throws when
+ * A row for an aanvraag, made by the server. Used for a new aanvraag and for
+ * an aanvraag that has no row yet (`rijenVoorAanvragen`). Returns the id of the new row. Throws when
  * the write fails: the caller decides what that means.
  */
 export async function maakRijVoorAanvraag(aanvraagId: string, aanvraag: Data, door: string): Promise<{ id: string; project: string }> {
@@ -148,6 +152,48 @@ export async function koppelVelden(aanvraag: Data, rij: Data): Promise<Data> {
   if (uit.quote && rij.quote !== true) out.quote = true
   if (uit.termsheet && rij.termsheet !== true) out.termsheet = true
   return out
+}
+
+// The mark on an aanvraag that says its row was looked after once.
+export const RIJ_GEMAAKT = "leningRij"
+
+/**
+ * Gives every aanvraag that was never looked after a row on the overview, in
+ * the phase its saved quote-mail or termsheet says, and under Afgevallen when
+ * it is rejected. Called with the aanvragen the list of Beheer has just read,
+ * so it reads nothing extra once every aanvraag carries the mark. An aanvraag
+ * is claimed in a transaction first: two colleagues opening the list at the
+ * same moment give one row, not two. Never throws.
+ */
+export function rijenVoorAanvragen(aanvragen: { id: string; data: Data }[], wie: Wie): Promise<void> {
+  return veilig("rijen voor aanvragen zonder regel", async () => {
+    const zonder = aanvragen.filter((a) => a.data[RIJ_GEMAAKT] !== true)
+    if (zonder.length === 0) return
+    const gekoppeld = new Set(
+      (await adminDb.collection(LENINGEN_COLLECTION).get()).docs.map((d) => tekst(d.data()?.aanvraagId)).filter(Boolean),
+    )
+    for (const a of zonder) {
+      await veilig("rij voor een aanvraag zonder regel", async () => {
+        const ref = adminDb.collection("aanvragen").doc(a.id)
+        const mijn = await adminDb.runTransaction(async (tx) => {
+          const snap = await tx.get(ref)
+          if (!snap.exists || snap.data()?.[RIJ_GEMAAKT] === true) return false
+          tx.update(ref, { [RIJ_GEMAAKT]: true })
+          return true
+        })
+        if (!mijn || gekoppeld.has(a.id)) return
+        try {
+          const { id, project } = await maakRijVoorAanvraag(a.id, a.data, AUTOMATISCH)
+          await log("lening_created", wie, id, { project, aanvraagId: a.id })
+        } catch (err) {
+          // Not made: the next time the list is opened it is tried again.
+          await ref.update({ [RIJ_GEMAAKT]: FieldValue.delete() }).catch(() => {})
+          throw err
+        }
+        if (tekst(a.data.status) === "afgewezen") await leningNaStatus(a.id, "afgewezen", wie)
+      })
+    }
+  })
 }
 
 /** A new aanvraag came in: it gets a row under "Recent ontvangen". */

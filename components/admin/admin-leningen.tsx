@@ -371,7 +371,7 @@ export function AdminLeningen() {
     setAfvallen(null)
     return act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief", lijst: "afgevallen", reden }))
   }
-  const totals = leningTotals(active)
+  const totals = leningTotals(active, leningen.filter((l) => l.status === "archief" && l.lijst === "gefund"))
   const perFase = faseTotals(active)
 
   function openForm(l: Lening | null) {
@@ -540,7 +540,7 @@ export function AdminLeningen() {
         <Total label="Uitstaande quotes" value={fmtBedragKort(perFase.quote.hoofdsom)} sub={leningenTekst(perFase.quote.aantal)} fase="quote" />
         <Total label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
         <Total label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
-        <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(active.filter((l) => l.gefund).length)} />
+        <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(totals.gefundAantal)} />
         <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
       </div>
 

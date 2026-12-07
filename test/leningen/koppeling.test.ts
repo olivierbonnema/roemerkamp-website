@@ -13,8 +13,9 @@
 //   3. An aanvraag itself is never changed by any of this, except for what is
 //      kept of its last termsheet (`termsheet`) and the name of its submitter.
 //      An adviser never sees either of those.
-//   4. An aanvraag from before this existed gets no row by itself; it gets one
-//      with the button, or by linking a row that was typed by hand.
+//   4. An aanvraag that has no row gets one the first time the list of
+//      aanvragen in Beheer is read, once. A row that was typed by hand can
+//      still be linked to an aanvraag.
 //   5. A problem with the row never fails the action it follows.
 // Fictitious names and amounts only.
 import "../concepten/harness/setup"
@@ -520,6 +521,62 @@ async function main() {
   fakeDb.failures = {}
   r = await aanvraagPatch("bestaat-niet", { status: "goedgekeurd" })
   ok("an aanvraag that does not exist: 404 as before, no row touched", r.status === 404)
+
+  /* ---------- every aanvraag stands on the overview ---------- */
+  // Olivier, 2026-12-07: "Haal de knop 'zet op leningoverzicht' weg. Alle
+  // aanvragen die binnen komen in het portaal moeten zichtbaar zijn".
+  reset()
+  seedOld("H1", { status: "ingediend" })
+  seedOld("H2", { status: "afgewezen" })
+  seedOld("H3", { status: "in_behandeling", quote: { ...quote(), savedAt: "2026-12-01T10:00:00.000Z", savedBy: "collega@langefa.nl" } })
+  seedOld("H4")
+  r = await leningPost({ aanvraagId: "H4" })
+  const h4 = rijVan("H4").id
+  activity.length = 0
+  const lijst = () => listAanvragen(req("GET", "/api/admin/aanvragen", ADMIN))
+  r = await lijst()
+  ok("reading the list of aanvragen gives every aanvraag without a row its row", r.status === 200 && rijenVan("H1").length === 1 && rijenVan("H2").length === 1 && rijenVan("H3").length === 1)
+  ok("a new one stands on the overview with its office and submitter", rijVan("H1").status === "actief" && rijVan("H1").aanvraagStatus === "ingediend" && rijVan("H1").indiener === "Anna Adviseur" && rijVan("H1").createdBy === "automatisch")
+  ok("a rejected one goes straight to the list Afgevallen", rijVan("H2").status === "archief" && rijVan("H2").lijst === "afgevallen" && rijVan("H2").archiefReden === "afgewezen")
+  ok("one with a saved quote-mail gets the tick and the terms of the quote", rijVan("H3").quote === true && rijVan("H3").hoofdsom === 400000 && rijVan("H3").aanvraagStatus === "in_behandeling")
+  ok("an aanvraag that had a row keeps that one row", rijenVan("H4").length === 1 && rijVan("H4").id === h4)
+  ok("each new row is logged as made by the server", logged("lening_created").length === 3 && logged("lening_created").every((l) => l.details.hoe === "automatisch"))
+  ok("every aanvraag carries the mark, and nothing else of it changed", ["H1", "H2", "H3", "H4"].every((id) => aanvraag(id)?.leningRij === true) && aanvraag("H1")?.status === "ingediend" && aanvraag("H2")?.status === "afgewezen" && aanvraag("H1")?.leningBedrag === "215000")
+  const rijenNa = fakeDb.all("leningen").length
+  fakeDb.failures = { "query:leningen": 1 }
+  r = await lijst()
+  ok("the second time nothing is made and the overview is not even read", r.status === 200 && fakeDb.all("leningen").length === rijenNa && fakeDb.failures["query:leningen"] === 1)
+  fakeDb.failures = {}
+  // A row a colleague removes does not come back by itself.
+  fakeDb.collection("leningen").doc(rijVan("H1").id).delete()
+  r = await lijst()
+  ok("a row that was removed stays away", rijenVan("H1").length === 0)
+  // Two colleagues open the list at the same moment.
+  seedOld("H5")
+  await Promise.all([lijst(), lijst()])
+  ok("two colleagues at once: one row, not two", rijenVan("H5").length === 1)
+  // The overview cannot be read: the list still comes, and it is tried again.
+  seedOld("H6")
+  fakeDb.failures = { "query:leningen": 1 }
+  r = await lijst()
+  j = await r.json()
+  ok("the overview cannot be read: the list of aanvragen still comes, no row, no mark", r.status === 200 && j.aanvragen.length === 6 && rijenVan("H6").length === 0 && aanvraag("H6")?.leningRij === undefined)
+  fakeDb.failures = {}
+  fakeDb.failures = { "add:leningen": 1 }
+  r = await lijst()
+  ok("the row cannot be written: the list still comes and the mark is taken back", r.status === 200 && rijenVan("H6").length === 0 && aanvraag("H6")?.leningRij === undefined)
+  fakeDb.failures = {}
+  r = await lijst()
+  ok("the next time it is made", rijenVan("H6").length === 1 && aanvraag("H6")?.leningRij === true)
+  // A new aanvraag has its row from the submission; the list only adds the mark.
+  r = await submit(submitReq(ADVISER))
+  await runAfter()
+  const nieuw = (await r.json()).id as string
+  const voor = rijenVan(nieuw).length
+  r = await lijst()
+  ok("a submitted aanvraag keeps the one row it got when it came in", voor === 1 && rijenVan(nieuw).length === 1 && aanvraag(nieuw)?.leningRij === true)
+  r = await listForAdviser(req("GET", "/api/aanvragen", ADVISER))
+  ok("the adviser's own list still answers", r.status === 200)
 
   console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`)
   process.exit(fails === 0 ? 0 : 1)

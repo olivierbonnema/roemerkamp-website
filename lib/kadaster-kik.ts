@@ -1,4 +1,4 @@
-// KIK Inzage: ordering eigendomsinformatie and hypotheekinformatie from the
+// KIK Inzage: ordering eigendomsinformatie, hypotheekinformatie and the kadastrale kaart from the
 // Kadaster, from the portal. Server only. Every order is a PAID product of the
 // Kadaster (the test environment excepted), so nothing in here orders by
 // itself: only the route under /api/admin/aanvragen/[id]/kadaster/product
@@ -295,7 +295,9 @@ export async function haalProduct(
   object: KikObject,
   ref: { klantreferentie: string; gebruikeridentificatie: string },
 ): Promise<ProductResultaat> {
-  const query = new URLSearchParams({ formaat: "pdf", klantreferentie: ref.klantreferentie.slice(0, 20) })
+  // The kadastrale kaart only exists as a pdf: its request has no `formaat`.
+  const query = new URLSearchParams(product === "kadastralekaart" ? {} : { formaat: "pdf" })
+  query.set("klantreferentie", ref.klantreferentie.slice(0, 20))
   if (ref.gebruikeridentificatie) query.set("gebruikeridentificatie", ref.gebruikeridentificatie.slice(0, 20))
   if (object.appartementsindex) query.set("appartementsrechtVolgnummer", String(object.appartementsindex))
   const url = `${cfg.apiBase}/${product}/kadastraleaanduiding/${encodeURIComponent(object.gemeente)}/${encodeURIComponent(object.sectie)}/${object.perceelnummer}?${query.toString()}`

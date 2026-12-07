@@ -486,19 +486,31 @@ export interface LeningTotals {
   aantal: number
   hoofdsom: number
   gefund: number
+  gefundAantal: number
   nogTeFunden: number
   nogTeFundenAantal: number
 }
 
-export function leningTotals(rows: Pick<Lening, "hoofdsom" | "gefund" | "termsheet">[]): LeningTotals {
+/**
+ * The amounts on top of the dashboard. `rows` are the loans on the overview,
+ * `gefundeLijst` the loans in the list Gefund.
+ *
+ * "Gefund" counts both: the loans in the list Gefund and the loans that still
+ * stand on the overview with the tick Gefund (Olivier, 2026-12-07: "het blok
+ * 'gefund' in het dashboard is niet gekoppeld aan de aanvragen die gefund
+ * zijn"). Before, it only counted the tick, so a loan lost its place in the
+ * amount the moment it was put in the list Gefund.
+ */
+export function leningTotals(rows: Pick<Lening, "hoofdsom" | "gefund" | "termsheet">[], gefundeLijst: Pick<Lening, "hoofdsom">[] = []): LeningTotals {
   const hoofdsom = rows.reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
-  const gefund = rows.filter((r) => r.gefund).reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
+  const aangevinkt = rows.filter((r) => r.gefund)
+  const gefund = [...aangevinkt, ...gefundeLijst].reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
   // Still to fund: the loans with a termsheet whose money is not committed yet
   // (Olivier, 2026-12-07: "het tegeltje nog te funden moet alleen het bedrag
   // staan van de openstaande termsheets"). Before, it was every loan that was
   // not funded, the quotes and the new aanvragen included.
   const open = rows.filter((r) => r.termsheet && !r.gefund)
-  return { aantal: rows.length, hoofdsom, gefund, nogTeFunden: open.reduce((sum, r) => sum + (r.hoofdsom || 0), 0), nogTeFundenAantal: open.length }
+  return { aantal: rows.length, hoofdsom, gefund, gefundAantal: aangevinkt.length + gefundeLijst.length, nogTeFunden: open.reduce((sum, r) => sum + (r.hoofdsom || 0), 0), nogTeFundenAantal: open.length }
 }
 
 /**
