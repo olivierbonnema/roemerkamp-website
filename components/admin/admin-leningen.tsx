@@ -505,7 +505,7 @@ export function AdminLeningen() {
   const brutoForm = parsePct(form.brutoRente)
 
   if (scherm) {
-    return <LeningenScherm leningen={active} perFase={perFase} totals={totals} today={today} bijgewerkt={bijgewerkt} onClose={closeScherm} />
+    return <LeningenScherm leningen={active} perFase={perFase} totals={totals} today={today} bijgewerkt={bijgewerkt} fout={error} onToggle={toggle} onClose={closeScherm} />
   }
 
   return (
