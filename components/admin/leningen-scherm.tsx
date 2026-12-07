@@ -17,15 +17,17 @@ import {
 // without what is around them: the loans with a termsheet, the loans with a
 // quote and the totals. After the first version: "Hou het in dezelfde stijl
 // als de rest van het portaal maar maak het een stuk netter en strakker. Zodat
-// het er professioneler uitziet."
+// het er professioneler uitziet." On 7 December 2026: "Kan je zorgen dat in het
+// fullscreen overzicht ook de ingediende aanvragen komen te staan": so the
+// third phase, "Recent ontvangen", is listed too, under the other two.
 //
 // So it is the portal, set as a board: the dark blue of the menu as a band on
-// top with the logo, the totals in one row between thin lines, and two tables
+// top with the logo, the totals in one row between thin lines, and the tables
 // whose columns stand on the same grid.
 //
-// That grid is one CSS grid for both tables (KOLOMMEN), and every table and
+// That grid is one CSS grid for all tables (KOLOMMEN), and every table and
 // every row in it is a subgrid. A column is as wide as the widest text in it,
-// in either table, and never narrower than its width in the design. So no
+// in any table, and never narrower than its width in the design. So no
 // text is cut off, whatever letters the computer draws with: the screen uses
 // the letters of the computer it runs on, and those differ in width (found on
 // 2026-12-07: "24 mnd" and "18 dec 2026" were cut off on a Mac). Only the name
@@ -55,7 +57,7 @@ const STAPPEN = [
   { key: "gefund", label: "Gefund" },
 ] as const
 
-// The columns of both tables: the project takes what is left, every other
+// The columns of every table: the project takes what is left, every other
 // column is at least its width in the design and grows with its widest text.
 const KOLOMMEN = [
   "minmax(200px, 1fr)",          // project
@@ -201,7 +203,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
             </div>
 
             <div data-tabellen className="grid" style={{ gridTemplateColumns: KOLOMMEN }}>
-            {LENING_FASEN.filter((fase) => fase.id !== "ontvangen").map((fase) => {
+            {LENING_FASEN.map((fase) => {
               const rows = leningen.filter((l) => leningFase(l) === fase.id)
               const som = rows.reduce((sum, l) => sum + l.hoofdsom, 0)
               return (
