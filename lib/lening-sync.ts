@@ -18,9 +18,21 @@
 //                                comes back when the status is changed again
 //   the aanvraag is removed   -> the row goes to the list "Afgevallen" (admin/aanvragen/[id])
 //
-// The other way round nothing happens: a change on the overview never touches
-// an aanvraag. A field that is typed on the overview stays until the next
-// quote-mail or termsheet is saved; the last change wins.
+// The other way round, since 2026-12-07 (Olivier: "zorg dat de statussen van de
+// aanvragen gelinkt worden door het hele portaal. Als we nu de status in het
+// dashboard aanpassen komt deze niet door in de 'aanvragen' tab"; asked whether
+// the adviser must see it too: yes):
+//   a row is put under Afgevallen   -> the aanvraag gets the status "afgewezen"
+//   a row is put under Gefund       -> the aanvraag gets the status "goedgekeurd"
+//   a row comes back from Afgevallen-> an aanvraag that is "afgewezen" goes to
+//                                      "in_behandeling"                (admin/leningen/[id])
+// No mail goes out for any of these, as for a status chosen in the list of
+// aanvragen. So one thing holds everywhere: a row stands under Afgevallen
+// exactly when its aanvraag is "afgewezen".
+//
+// The terms of an aanvraag are never changed from the overview. A field that is
+// typed on the overview stays until the next quote-mail or termsheet is saved;
+// the last change wins.
 //
 // A row is only made by itself for a NEW aanvraag. An aanvraag from before this
 // existed gets its row with the button on its card, or by choosing the aanvraag
@@ -35,7 +47,7 @@ import { adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { leningenGewijzigd } from "@/lib/leningen-stand"
 import {
-  LENINGEN_COLLECTION, leningFromAanvraag, leningVeldenUitQuote, leningVeldenUitTermsheet, waardeUitQuote,
+  LENINGEN_COLLECTION, lijstVan, leningFromAanvraag, leningVeldenUitQuote, leningVeldenUitTermsheet, waardeUitQuote,
   type LeningPatch, type TermsheetStand,
 } from "@/lib/leningen"
 
@@ -226,8 +238,9 @@ export function leningNaTermsheetWeg(aanvraagId: string, docId: string, wie: Wie
 
 /**
  * The status of an aanvraag changed, by hand, by itself or by a rejection.
- * A rejected aanvraag leaves the overview; when its status is changed again
- * the row comes back, unless a colleague moved it in the meantime.
+ * A rejected aanvraag puts its row under Afgevallen, wherever the row stood.
+ * When its status is changed again, a row under Afgevallen comes back to the
+ * overview. A row under Gefund stays there for every status but "afgewezen".
  */
 export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Promise<void> {
   return veilig("status naar het overzicht", async () => {
@@ -236,19 +249,20 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
     for (const rij of rijen) {
       const nu = rij.data() || {}
       const actief = nu.status !== "archief"
+      const afgevallen = !actief && lijstVan(nu) === "afgevallen"
       const update: Data = {}
       if (nu.aanvraagStatus !== status) update.aanvraagStatus = status
       let verplaatst: "lening_archived" | "lening_restored" | null = null
-      if (status === "afgewezen" && actief) {
+      if (status === "afgewezen" && !afgevallen) {
         update.status = "archief"
         update.lijst = "afgevallen"
-        update.archivedAt = FieldValue.serverTimestamp()
+        if (actief) update.archivedAt = FieldValue.serverTimestamp()
         update.archiefReden = ARCHIEF_AFGEWEZEN
         verplaatst = "lening_archived"
-      } else if (status !== "afgewezen" && !actief && nu.archiefReden === ARCHIEF_AFGEWEZEN) {
+      } else if (status !== "afgewezen" && afgevallen) {
         update.status = "actief"
         update.archivedAt = FieldValue.delete()
-        update.archiefReden = FieldValue.delete()
+        if (nu.archiefReden !== undefined) update.archiefReden = FieldValue.delete()
         if (nu.lijst !== undefined) update.lijst = FieldValue.delete()
         verplaatst = "lening_restored"
       }
@@ -259,6 +273,38 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
     }
     if (geschreven) await leningenGewijzigd()
   })
+}
+
+/**
+ * The status an aanvraag gets when its row is moved on the dashboard, or null
+ * when the move says nothing about it. `huidig` is the status it has now.
+ */
+export function statusNaVerplaatsen(naar: "actief" | "gefund" | "afgevallen", huidig: string): string | null {
+  if (naar === "afgevallen") return huidig === "afgewezen" ? null : "afgewezen"
+  if (naar === "gefund") return huidig === "goedgekeurd" ? null : "goedgekeurd"
+  return huidig === "afgewezen" ? "in_behandeling" : null
+}
+
+/**
+ * A row was moved on the dashboard: its aanvraag follows. Returns the status
+ * the aanvraag now has, for the row to keep, or null when there is no aanvraag
+ * or nothing could be read. No mail goes out. Never throws.
+ */
+export async function aanvraagNaVerplaatsen(aanvraagId: string, naar: "actief" | "gefund" | "afgevallen", wie: Wie): Promise<string | null> {
+  try {
+    const ref = adminDb.collection("aanvragen").doc(aanvraagId)
+    const snap = await ref.get()
+    if (!snap.exists) return null
+    const huidig = tekst(snap.data()?.status) || "ingediend"
+    const nieuw = statusNaVerplaatsen(naar, huidig)
+    if (nieuw === null) return huidig
+    await ref.update({ status: nieuw })
+    await logActivity({ action: "status_changed", userId: wie.uid, userEmail: wie.email, targetId: aanvraagId, targetType: "aanvraag", details: { status: nieuw, how: "leningenoverzicht" } })
+    return nieuw
+  } catch (err) {
+    console.error("[lening-koppeling] status van de aanvraag bijwerken mislukt:", err)
+    return null
+  }
 }
 
 /** The aanvraag was removed in Beheer: its row leaves the overview. */

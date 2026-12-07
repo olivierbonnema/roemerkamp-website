@@ -4,7 +4,7 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { LENINGEN_COLLECTION, lijstVan, sanitizeLening } from "@/lib/leningen"
 import { leningenGewijzigd } from "@/lib/leningen-stand"
-import { koppelVelden } from "@/lib/lening-sync"
+import { aanvraagNaVerplaatsen, koppelVelden } from "@/lib/lening-sync"
 
 // Admin-only: one row of the overview of loans on the dashboard of Beheer (see lib/leningen.ts).
 
@@ -100,12 +100,35 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     // A colleague moved the row: it is no longer where the server put it.
     if (moved && current.archiefReden !== undefined) update.archiefReden = FieldValue.delete()
+
+    // The aanvraag of the row follows where the row stands (lib/lening-sync.ts):
+    // Afgevallen is "afgewezen", Gefund is "goedgekeurd", back from Afgevallen
+    // is "in behandeling". That holds for a row that is moved, and for a row
+    // that is linked now while it already stands in one of the lists. A row on
+    // the overview that is linked to a rejected aanvraag goes to Afgevallen.
+    const aanvraagNu: string = koppelt ? (typeof koppel === "string" ? koppel : "") : huidigeAanvraag
+    const staatNu: "actief" | "gefund" | "afgevallen" = (moved ? status : currentStatus) === "archief" ? (moved ? naarLijst : lijstVan(current)) : "actief"
+    const volgt = !!aanvraagNu && (moved || (koppelt && staatNu !== "actief"))
+    if (!volgt && koppelt && koppel && update.aanvraagStatus === "afgewezen") {
+      update.status = "archief"
+      update.lijst = "afgevallen"
+      update.archivedAt = FieldValue.serverTimestamp()
+      update.archiefReden = "afgewezen"
+    }
     // Rows of the first version: once the bruto rente or the date is saved from
     // the form, what the board had (netto rente, the date as text) is dropped.
     // See leningFromStored in lib/leningen.ts.
     if (checked.fields.brutoRente !== undefined && current.nettoRente !== undefined) update.nettoRente = FieldValue.delete()
     if (checked.fields.passeerDatum !== undefined && current.passeerdatum !== undefined) update.passeerdatum = FieldValue.delete()
     await ref.update(update)
+    // After the row is written, so a row that could not be moved never leaves
+    // an aanvraag with a status that says it was.
+    if (volgt) {
+      const gezet = await aanvraagNaVerplaatsen(aanvraagNu, staatNu, { uid: admin.uid, email: admin.email || "" })
+      if (gezet !== null && gezet !== (update.aanvraagStatus ?? current.aanvraagStatus)) {
+        await ref.update({ aanvraagStatus: gezet }).catch((err) => console.error("[admin/leningen] status op de regel niet bijgewerkt:", err))
+      }
+    }
     await leningenGewijzigd()
 
     const project = String(checked.fields.project ?? current.project ?? "")

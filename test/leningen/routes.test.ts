@@ -334,7 +334,9 @@ async function main() {
 
   ok("no e-mail was ever sent", mails.length === 0)
   // The list of writes was emptied after the last aanvraag was seeded.
-  ok("no aanvraag was ever written by these routes", fakeDb.writes.filter((w) => w.path.startsWith("aanvragen/")).length === 0)
+  // Moving a row sets the status of its aanvraag (koppeling.test.ts). Nothing else of an aanvraag is ever written here.
+  const zonderStatus = (v: unknown) => { const { status: _status, ...rest } = (v ?? {}) as Record<string, unknown>; return JSON.stringify(rest) }
+  ok("of an aanvraag only the status is ever written by these routes", zonderStatus(fakeDb.read("aanvragen", "A1")) === zonderStatus(JSON.parse(aanvraagBefore)))
 
   console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`)
   process.exit(fails === 0 ? 0 : 1)

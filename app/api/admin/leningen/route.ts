@@ -8,7 +8,8 @@ import { maakRijVoorAanvraag, vulHerkomstAan } from "@/lib/lening-sync"
 
 // Admin-only: the overview of loans on the dashboard of Beheer, the overview of loans that are being prepared
 // (see lib/leningen.ts). The rows live in a collection of their own. Nothing
-// here writes to an aanvraag. A row follows its aanvraag by lib/lening-sync.ts.
+// here writes to an aanvraag, except its status when a row is moved to Gefund
+// or Afgevallen ([id]/route.ts). A row follows its aanvraag by lib/lening-sync.ts.
 
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
 
@@ -62,6 +63,8 @@ export async function GET(req: NextRequest) {
           return {
             id: doc.id,
             naam: String(d.bedrijfsnaam || d.naam || "Aanvraag zonder naam"),
+            // Every name of the aanvraag, for proposing which row belongs to it (koppelVoorstellen).
+            namen: [d.bedrijfsnaam, d.naam, d.medeNaam].filter((n): n is string => typeof n === "string" && !!n.trim()),
             ingediend: toIso(d.createdAt),
             bedrag: parseBedrag(typeof d.leningBedrag === "string" ? d.leningBedrag : "") ?? 0,
             status: typeof d.status === "string" ? d.status : "ingediend",

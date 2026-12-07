@@ -1,13 +1,13 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Ban, Check, CircleCheck, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
+import { Ban, Check, CircleCheck, Link2, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
   AANVRAAG_STATUS_OP_RIJ, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN, LENING_LIJSTEN,
-  dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
+  dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, koppelVoorstellen, leningFase, leningTotals, parsePct,
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
-  type Lening, type LeningFase, type LeningLijst,
+  type KoppelVoorstel, type Lening, type LeningFase, type LeningLijst,
 } from "@/lib/leningen"
 import { LeningenScherm } from "./leningen-scherm"
 
@@ -44,7 +44,7 @@ interface FormState {
 }
 
 // An aanvraag that has no row yet, for the choice in the form.
-interface AanvraagKeuze { id: string; naam: string; ingediend: string | null; bedrag: number; status: string }
+interface AanvraagKeuze { id: string; naam: string; namen?: string[]; ingediend: string | null; bedrag: number; status: string }
 
 const nl = (n: number | null) => (n === null ? "" : n.toLocaleString("nl-NL", { maximumFractionDigits: 3, useGrouping: false }))
 
@@ -212,6 +212,9 @@ export function AdminLeningen() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   // The aanvragen without a row, read when the form of a row opens.
   const [keuzes, setKeuzes] = useState<AanvraagKeuze[]>([])
+  // "Koppel aan aanvragen": the rows without an aanvraag and the aanvraag that
+  // fits each, for a colleague to confirm. null = closed.
+  const [koppelen, setKoppelen] = useState<{ laden: boolean; voorstellen: KoppelVoorstel[]; aan: Record<string, boolean>; bezig: boolean; fout: string } | null>(null)
   // The view for the screen on the wall, and when the list was last read.
   const [scherm, setScherm] = useState(false)
   const [bijgewerkt, setBijgewerkt] = useState<Date | null>(null)
@@ -416,6 +419,40 @@ export function AdminLeningen() {
     }
   }
 
+  // The proposals are worked out here from the aanvragen without a row
+  // (koppelVoorstellen in lib/leningen.ts): only where one row fits one aanvraag.
+  async function openKoppelen() {
+    setError("")
+    setKoppelen({ laden: true, voorstellen: [], aan: {}, bezig: false, fout: "" })
+    try {
+      const data = await api("GET", "/api/admin/leningen?alleen=aanvragen")
+      const voorstellen = koppelVoorstellen(leningen, Array.isArray(data.aanvragen) ? (data.aanvragen as AanvraagKeuze[]) : [])
+      setKoppelen({ laden: false, voorstellen, aan: Object.fromEntries(voorstellen.map((v) => [v.leningId, true])), bezig: false, fout: "" })
+    } catch (e) {
+      setKoppelen({ laden: false, voorstellen: [], aan: {}, bezig: false, fout: e instanceof Error ? e.message : "De aanvragen konden niet worden geladen." })
+    }
+  }
+
+  // One at a time, so a link that fails says which one and the rest is not lost.
+  async function koppelGekozen() {
+    if (!koppelen || koppelen.bezig) return
+    const gekozen = koppelen.voorstellen.filter((v) => koppelen.aan[v.leningId])
+    if (gekozen.length === 0) return
+    setKoppelen({ ...koppelen, bezig: true, fout: "" })
+    let fout = ""
+    for (const v of gekozen) {
+      try {
+        await api("PATCH", `/api/admin/leningen/${v.leningId}`, { aanvraagId: v.aanvraagId })
+      } catch (e) {
+        fout = `${v.project}: ${e instanceof Error ? e.message : "koppelen mislukt."}`
+        break
+      }
+    }
+    try { await load() } catch { /* the list on screen stays */ }
+    if (fout) setKoppelen((k) => (k ? { ...k, bezig: false, fout } : k))
+    else setKoppelen(null)
+  }
+
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => { setFormError(""); setForm((f) => ({ ...f, [key]: value })) }
 
   const head = (lastLabel: string) => (
@@ -532,10 +569,20 @@ export function AdminLeningen() {
             {label} <span className={tab === id ? "text-white/70" : "text-gray-400"}>{n}</span>
           </button>
         ))}
+        {leningen.some((l) => !l.aanvraagId) && (
+          <button
+            onClick={openKoppelen}
+            title="Zoekt bij de leningen zonder aanvraag de aanvraag die erbij hoort"
+            className="ml-auto px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors inline-flex items-center gap-1.5"
+          >
+            <Link2 size={14} />
+            Koppel aan aanvragen
+          </button>
+        )}
         <button
           onClick={openScherm}
-          title="Alleen de leningen met een termsheet of een quote en de totalen, op het hele scherm"
-          className="ml-auto px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors inline-flex items-center gap-1.5"
+          title="Alleen de leningen en de totalen, op het hele scherm"
+          className={`${leningen.some((l) => !l.aanvraagId) ? "" : "ml-auto "}px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors inline-flex items-center gap-1.5`}
         >
           <Maximize2 size={14} />
           Volledig scherm
@@ -577,7 +624,7 @@ export function AdminLeningen() {
             )
           })}
           <p className="text-[12px] text-gray-400 font-sans max-w-3xl leading-relaxed">
-            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar de lijst Afgevallen.
+            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar de lijst Afgevallen. Andersom ook: zet je een lening met een aanvraag bij Afgevallen, dan wordt de aanvraag Afgewezen, en bij Gefund wordt hij Goedgekeurd. De adviseur ziet die status in zijn portaal, er gaat geen mail uit.
             Een lening staat in de fase van de verste stap die is aangevinkt: Termsheet gaat voor Quote. Binnen een fase staat de eerste passeerdatum bovenaan.
             Alleen de bruto rente wordt ingevuld. De leningnemer betaalt daar {nl(ADMINISTRATIEKOSTEN_PCT_PER_MAAND)}% administratiekosten per maand bovenop,
             voor de investeerder gaat er {nl(BEHEERVERGOEDING_PCT_PER_MAAND)}% per maand af. Rechts op elke regel staan drie knoppen: het potlood opent de regel, het vinkje zet een lening die is gefund bij Gefund, het rondje met de streep zet een lening die niet doorgaat bij Afgevallen.
@@ -597,6 +644,63 @@ export function AdminLeningen() {
             </table>
           </div>
         )
+      )}
+
+      {koppelen && (
+        <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => { if (!koppelen.bezig) setKoppelen(null) }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="lening-koppel-title" className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-2xl max-h-[calc(100vh-2rem)] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 id="lening-koppel-title" className="font-serif text-xl text-[#1E3A5F] mb-2">Leningen koppelen aan aanvragen</h3>
+            <p className="text-sm font-sans text-gray-600">
+              Een gekoppelde lening volgt zijn aanvraag: de status, een opgeslagen quote-mail en een termsheet werken de regel bij. Wat al op de regel is ingevuld blijft staan.
+            </p>
+            {koppelen.laden ? (
+              <p className="text-sm font-sans text-gray-400 py-6">Bezig met zoeken...</p>
+            ) : koppelen.voorstellen.length === 0 ? (
+              <p data-geen-voorstellen className="text-sm font-sans text-gray-600 py-6">
+                {koppelen.fout || "Er is geen aanvraag gevonden die bij een lening zonder aanvraag past. Een lening koppel je ook met de hand: het potlood op de regel, dan Aanvraag in het portaal."}
+              </p>
+            ) : (
+              <>
+                <p className="text-[12px] font-sans text-gray-400 mt-3 mb-2">Gevonden op naam. Haal het vinkje weg bij een paar dat niet klopt.</p>
+                <ul className="divide-y divide-gray-100 border border-gray-200 rounded-lg">
+                  {koppelen.voorstellen.map((v) => (
+                    <li key={v.leningId} data-voorstel={v.leningId}>
+                      <label className="flex items-start gap-3 px-4 py-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={!!koppelen.aan[v.leningId]}
+                          disabled={koppelen.bezig}
+                          onChange={(e) => setKoppelen((k) => (k ? { ...k, aan: { ...k.aan, [v.leningId]: e.target.checked } } : k))}
+                          className="w-4 h-4 mt-0.5 accent-[#1E3A5F]"
+                        />
+                        <span className="text-sm font-sans text-gray-800 min-w-0">
+                          <span className="font-medium">{v.project}</span>
+                          <span className="block text-[12px] text-gray-500 mt-0.5 break-words">
+                            Aanvraag: {[v.naam, v.ingediend ? fmtDatum(v.ingediend.slice(0, 10)) : "", fmtBedrag(v.bedrag)].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+                {koppelen.fout && <p role="alert" className="text-red-600 text-sm font-sans mt-3">{koppelen.fout}</p>}
+              </>
+            )}
+            <div className="flex justify-end gap-2 mt-6">
+              <button onClick={() => setKoppelen(null)} disabled={koppelen.bezig} className="px-4 py-2 text-[13px] font-medium font-sans rounded-full border border-gray-200 text-gray-600 hover:border-gray-400 disabled:opacity-50">
+                {koppelen.voorstellen.length === 0 ? "Sluiten" : "Annuleren"}
+              </button>
+              {koppelen.voorstellen.length > 0 && (() => {
+                const n = koppelen.voorstellen.filter((v) => koppelen.aan[v.leningId]).length
+                return (
+                  <button onClick={koppelGekozen} disabled={koppelen.bezig || n === 0} className="px-5 py-2 text-[13px] font-medium font-sans rounded-full bg-[#F75D20] text-white hover:bg-[#e04d15] transition-colors disabled:opacity-50">
+                    {koppelen.bezig ? "Bezig..." : n === 1 ? "Koppel 1 lening" : `Koppel ${n} leningen`}
+                  </button>
+                )
+              })()}
+            </div>
+          </div>
+        </div>
       )}
 
       {confirmDelete && (() => {

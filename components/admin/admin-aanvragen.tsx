@@ -207,6 +207,10 @@ export function AdminAanvragen() {
   const [aanvragen, setAanvragen] = useState<Aanvraag[]>([])
   const [orgMap, setOrgMap] = useState<Record<string, string>>({})
   const [partnerFilter, setPartnerFilter] = useState<string>("")
+  // The same three lists as on the dashboard (Olivier, 2026-12-07): the
+  // aanvragen that are being worked on, the ones whose loan is funded and the
+  // ones that fell away.
+  const [lijst, setLijst] = useState<"actief" | "gefund" | "afgevallen">("actief")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -408,6 +412,9 @@ export function AdminAanvragen() {
       })
       if (res.ok) {
         setAanvragen(prev => prev.map(a => a.id === id ? { ...a, status } : a))
+        // A status can move the row of the aanvraag on the dashboard (rejected:
+        // to Afgevallen, no longer rejected: back), and with it the list here.
+        loadLeningen()
       }
     } finally {
       setStatusUpdating(null)
@@ -751,7 +758,16 @@ export function AdminAanvragen() {
 
   const orgIds = Object.keys(orgMap)
   const q = search.trim().toLowerCase()
+  // Where an aanvraag stands: a rejected one under Afgevallen, otherwise where
+  // its row on the dashboard stands, and on the overview without a row. The
+  // server keeps the two in step (lib/lening-sync.ts): a row under Afgevallen
+  // is a rejected aanvraag, a row under Gefund an approved one.
+  const lijstVan = (a: Aanvraag): "actief" | "gefund" | "afgevallen" =>
+    a.status === "afgewezen" || opOverzicht[a.id] === "afgevallen" ? "afgevallen" : opOverzicht[a.id] === "gefund" ? "gefund" : "actief"
+  const perLijst = { actief: 0, gefund: 0, afgevallen: 0 }
+  for (const a of aanvragen) perLijst[lijstVan(a)] += 1
   const filteredAanvragen = aanvragen.filter((a) => {
+    if (lijstVan(a) !== lijst) return false
     if (partnerFilter) {
       const keep = partnerFilter === "__none__" ? !a.partnerOrgId : a.partnerOrgId === partnerFilter
       if (!keep) return false
@@ -772,6 +788,21 @@ export function AdminAanvragen() {
 
   return (
     <div className="space-y-3">
+      {/* The three lists, as on the dashboard */}
+      <div className="flex flex-wrap items-center gap-2 pb-1" data-lijsten>
+        {([["actief", "Overzicht"], ["gefund", "Gefund"], ["afgevallen", "Afgevallen"]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setLijst(id)}
+            aria-pressed={lijst === id}
+            className={`px-4 py-2 rounded-full text-[13px] font-medium font-sans transition-colors ${
+              lijst === id ? "bg-[#1E3A5F] text-white" : "bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F]"
+            }`}
+          >
+            {label} <span className={lijst === id ? "text-white/70" : "text-gray-400"}>{perLijst[id]}</span>
+          </button>
+        ))}
+      </div>
       {/* Search + filter bar */}
       <div className="flex flex-wrap items-center gap-2 pb-1">
         <input
@@ -805,10 +836,15 @@ export function AdminAanvragen() {
             Wis filters
           </button>
         )}
-        <span className="text-[11px] text-gray-400 font-sans ml-auto">{filteredAanvragen.length} van {aanvragen.length}</span>
+        <span className="text-[11px] text-gray-400 font-sans ml-auto">{filteredAanvragen.length} van {perLijst[lijst]}</span>
       </div>
       {filteredAanvragen.length === 0 && (
-        <p className="text-gray-400 font-sans text-sm py-8">Geen aanvragen voor deze selectie.</p>
+        <p className="text-gray-400 font-sans text-sm py-8">
+          {hasFilters ? "Geen aanvragen voor deze selectie."
+            : lijst === "gefund" ? "Nog geen aanvragen. Een aanvraag komt hier als de lening op het dashboard bij Gefund is gezet."
+            : lijst === "afgevallen" ? "Nog geen aanvragen. Een aanvraag komt hier als hij is afgewezen of als de lening op het dashboard bij Afgevallen is gezet."
+            : "Geen aanvragen in behandeling."}
+        </p>
       )}
       {filteredAanvragen.map((a) => {
         const status = STATUS_LABELS[a.status] ?? { label: a.status, color: "#374151", bg: "#F3F4F6" }
@@ -1228,7 +1264,7 @@ export function AdminAanvragen() {
           aanvraagId={afwijzen.id}
           naam={afwijzen.bedrijfsnaam || afwijzen.naam}
           onClose={() => setAfwijzen(null)}
-          onRejected={(status) => setAanvragen(prev => prev.map(x => x.id === afwijzen.id ? { ...x, status } : x))}
+          onRejected={(status) => { setAanvragen(prev => prev.map(x => x.id === afwijzen.id ? { ...x, status } : x)); loadLeningen() }}
         />
       )}
 

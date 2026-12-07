@@ -7,7 +7,7 @@
 // Fictitious names and amounts only.
 import {
   EMPTY_LENING, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, isIsoDatum, leningFase,
-  actueleCondities, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
+  actueleCondities, koppelVoorstellen, lijstVan, naamWoorden, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
   renteLeningnemer, renteNetto, sanitizeLening, schatPasseerdatum, sortLeningen,
 } from "../../lib/leningen"
 
@@ -204,6 +204,34 @@ eq("a row for an aanvraag with a saved quote-mail and termsheet: the latest term
   { ...EMPTY_LENING, project: "Jan Voorbeeld", hoofdsom: 425000, duurMaanden: 18, brutoRente: 8.25, zekerheid: "2e", ltv: "60%", quote: true, termsheet: true })
 eq("a quote-mail that was never saved ticks nothing",
   leningFromAanvraag({ ...basis, quote: { data: quoteData } }).quote, false)
+
+/* ---------- which row belongs to which aanvraag ---------- */
+eq("the telling words of a name", [naamWoorden("Proef Holding B.V."), naamWoorden("J. de Vries-Jansen"), naamWoorden("Café Zoë Beheer"), naamWoorden("B.V."), naamWoorden("")],
+  [["proef"], ["vries", "jansen"], ["cafe", "zoe"], [], []])
+const av = (id: string, naam: string, namen: string[] = []) => ({ id, naam, namen: [naam, ...namen], ingediend: "2026-11-18T09:00:00.000Z", bedrag: 215000 })
+const rj = (id: string, project: string, aanvraagId = "") => ({ id, project, aanvraagId })
+const paren = (rijen: ReturnType<typeof rj>[], aanvragen: ReturnType<typeof av>[]) => koppelVoorstellen(rijen, aanvragen).map((p) => `${p.leningId}>${p.aanvraagId}`)
+eq("a row named after the surname fits the aanvraag of that person",
+  paren([rj("L1", "Proef")], [av("A1", "Proef Holding B.V.", ["Piet Proef"]), av("A2", "Vera Voorbeeld")]), ["L1>A1"])
+eq("the proposal carries what is needed to recognise the aanvraag",
+  koppelVoorstellen([rj("L1", "Proef")], [av("A1", "Proef Holding B.V.")]), [{ leningId: "L1", project: "Proef", aanvraagId: "A1", naam: "Proef Holding B.V.", ingediend: "2026-11-18T09:00:00.000Z", bedrag: 215000 }])
+eq("the name of the applicant counts beside the name of the company",
+  paren([rj("L1", "Piet Proef")], [av("A1", "Proef Holding B.V.", ["Piet Proef"])]), ["L1>A1"])
+eq("every telling word of the row must be in the aanvraag",
+  paren([rj("L1", "Proef en Test")], [av("A1", "Proef Holding B.V.")]), [])
+eq("capitals, accents, dots and 'B.V.' make no difference",
+  paren([rj("L1", "PROEF holding bv"), rj("L2", "Zoe")], [av("A1", "Proef Holding B.V."), av("A2", "Zoë Vastgoed")]), ["L1>A1", "L2>A2"])
+eq("a row that fits two aanvragen gets no proposal",
+  paren([rj("L1", "Proef")], [av("A1", "Proef Holding B.V."), av("A2", "Piet Proef")]), [])
+eq("an aanvraag that fits two rows is proposed for neither",
+  paren([rj("L1", "Proef"), rj("L2", "Proef Holding")], [av("A1", "Proef Holding B.V.")]), [])
+eq("a row with only general words gets no proposal",
+  paren([rj("L1", "Vastgoed Holding B.V."), rj("L2", "")], [av("A1", "Vastgoed Holding B.V.")]), [])
+eq("a row that already has an aanvraag is left alone",
+  paren([rj("L1", "Proef", "A9")], [av("A1", "Proef Holding B.V.")]), [])
+eq("a part of a word is no match",
+  paren([rj("L1", "Pro")], [av("A1", "Proef Holding B.V.")]), [])
+eq("no aanvragen, no proposals", paren([rj("L1", "Proef")], []), [])
 
 /* ---------- reading a stored row ---------- */
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : null)
