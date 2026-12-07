@@ -177,6 +177,17 @@ export async function zoekAdressen(term: string): Promise<KadasterAdres[]> {
 // "ASD04-F-6417" and "ASD05-G-9407-A-38".
 const PERCEEL_ID = /^[A-Z]{3}[0-9]{2}-[A-Z]{1,2}-[0-9]{1,5}(-A-[0-9]{1,4})?$/
 
+/**
+ * Whether an identification is an apartment right: it ends in "-A-" and a
+ * number, after the parcel. Not: "has -A- in it". A parcel in section A
+ * ("VRY00-A-2786") has that too, and was taken for an apartment right until
+ * 2026-12-07, so it was looked up as the wrong kind, not found, and could not
+ * be ordered. Olivier found it with the first real test.
+ */
+export function isAppartementsrechtId(identificatie: string): boolean {
+  return /^[A-Z]{3}[0-9]{2}-[A-Z]{1,2}-[0-9]{1,5}-A-[0-9]{1,4}$/.test(identificatie)
+}
+
 /** One parcel or apartment right of the Locatieserver, read defensively. */
 export function perceelVanPdok(d: unknown): KadasterPerceel | null {
   if (!d || typeof d !== "object") return null
@@ -208,7 +219,7 @@ export function perceelVanPdok(d: unknown): KadasterPerceel | null {
  */
 export async function zoekPerceel(identificatie: string): Promise<KadasterPerceel | null> {
   if (!PERCEEL_ID.test(identificatie)) return null
-  const soort = identificatie.includes("-A-") ? "appartementsrecht" : "perceel"
+  const soort = isAppartementsrechtId(identificatie) ? "appartementsrecht" : "perceel"
   // The exact designation, so a parcel with the same number elsewhere is not found.
   const q = `kadastrale_aanduiding:"${identificatie.replace(/-/g, " ")}"`
   const url = `${PDOK_FREE}?q=${encodeURIComponent(q)}&fq=${encodeURIComponent(`type:${soort}`)}&rows=3` +

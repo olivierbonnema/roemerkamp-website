@@ -18,7 +18,7 @@
 import "../concepten/harness/setup"
 import { fakeDb } from "../concepten/harness/fake-firestore"
 import { activity } from "../concepten/harness/stubs/activity-log"
-import { adresVanPdok, pandVanBag, perceelVanPdok, zoekterm } from "../../lib/kadaster"
+import { adresVanPdok, isAppartementsrechtId, pandVanBag, perceelVanPdok, zoekPerceel, zoekterm } from "../../lib/kadaster"
 import { GET as kadaster } from "../../app/api/admin/aanvragen/[id]/kadaster/route"
 
 let fails = 0
@@ -65,7 +65,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const fq = new URL(url).searchParams.get("fq") || ""
     if (fq === "type:adres") return json(200, { response: { numFound: 2, docs: pdok === "leeg" || /bestaat niet/i.test(q) ? [] : [pdokAdres1, pdokAdres2, { type: "weg", weergavenaam: "Dam, Amsterdam" }] } })
     const m = q.match(/^kadastrale_aanduiding:"(.+)"$/)
-    return json(200, { response: { docs: m && pdokPercelen[m[1]] ? [pdokPercelen[m[1]]] : [] } })
+    // As the real service: a search for parcels does not give an apartment right, and the other way round.
+    const doc = m ? pdokPercelen[m[1]] : undefined
+    return json(200, { response: { docs: doc && fq === `type:${doc.type}` ? [doc] : [] } })
   }
   if (url.startsWith("https://api.bag.kadaster.nl/lvbag/individuelebevragingen/v2/adressenuitgebreid/")) {
     if (headers["X-Api-Key"] !== KEY) return json(403, { status: 403, title: "Forbidden" })
@@ -95,6 +97,19 @@ async function main() {
   eq("an apartment right has an index and no size", perceelVanPdok(pdokPercelen["ASD05 G 9407 A 38"]), {
     identificatie: "ASD05-G-9407-A-38", aanduiding: "Amsterdam G 9407 A 38", aanduidingCode: "ASD05 G 9407 A 38", gemeente: "Amsterdam", gemeentecode: "ASD05", sectie: "G", perceelnummer: 9407, appartementsindex: 38, grootte: null, soort: "appartementsrecht",
   })
+  // A parcel in section A has "-A-" in its identification, like an apartment
+  // right. Until 2026-12-07 it was looked up as an apartment right, not found,
+  // and so could not be ordered (found by Olivier with the first real test).
+  pdokPercelen["TST00 A 2786"] = { type: "perceel", identificatie: "TST00-A-2786", kadastrale_aanduiding: ["Teststad A 2786", "TST00 A 2786"], kadastrale_gemeentecode: "TST00", kadastrale_gemeentenaam: "Teststad", kadastrale_sectie: "A", perceelnummer: 2786, kadastrale_grootte: 1510 }
+  pdokPercelen["TST00 A 2786 A 3"] = { type: "appartementsrecht", identificatie: "TST00-A-2786-A-3", kadastrale_aanduiding: ["Teststad A 2786 A 3", "TST00 A 2786 A 3"], kadastrale_gemeentecode: "TST00", kadastrale_gemeentenaam: "Teststad", kadastrale_sectie: "A", perceelnummer: 2786, volgnummer: 3 }
+  pdokPercelen["TST00 AA 12"] = { type: "perceel", identificatie: "TST00-AA-12", kadastrale_aanduiding: ["Teststad AA 12", "TST00 AA 12"], kadastrale_gemeentecode: "TST00", kadastrale_gemeentenaam: "Teststad", kadastrale_sectie: "AA", perceelnummer: 12, kadastrale_grootte: 80 }
+  eq("which identification is an apartment right", ["ASD04-F-6417", "ASD05-G-9407-A-38", "TST00-A-2786", "TST00-A-2786-A-3", "TST00-AA-12", "TST00-A-1-A-1", "geen"].map(isAppartementsrechtId), [false, true, false, true, false, true, false])
+  const sectieA = await zoekPerceel("TST00-A-2786")
+  eq("a parcel in section A is found as a parcel, with everything needed to order for it", sectieA && [sectieA.soort, sectieA.aanduiding, sectieA.gemeente, sectieA.sectie, sectieA.perceelnummer, sectieA.appartementsindex, sectieA.grootte], ["perceel", "Teststad A 2786", "Teststad", "A", 2786, null, 1510])
+  const appA = await zoekPerceel("TST00-A-2786-A-3")
+  eq("an apartment right on a parcel in section A is found as an apartment right", appA && [appA.soort, appA.aanduiding, appA.sectie, appA.perceelnummer, appA.appartementsindex], ["appartementsrecht", "Teststad A 2786 A 3", "A", 2786, 3])
+  eq("section AA too", (await zoekPerceel("TST00-AA-12"))?.soort, "perceel")
+  calls.length = 0
   ok("what is no parcel is skipped", [{ type: "adres", identificatie: "x" }, { type: "perceel" }, null].every((d) => perceelVanPdok(d) === null))
   eq("a building of the BAG API", pandVanBag(bagAdres1), {
     adres: "Dam 1, 1012 JS  AMSTERDAM", soort: "Verblijfsobject", status: "Verblijfsobject in gebruik", gebruiksdoelen: ["winkelfunctie", "kantoorfunctie"], oppervlakte: 23820,
