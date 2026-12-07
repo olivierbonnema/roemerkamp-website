@@ -145,7 +145,9 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
     return (
       <div key={l.id} role="row" data-lening={l.id} className={`${SUBGRID} items-center border-b border-gray-100 last:border-b-0`}>
         <div role="cell" data-kolom="project" className={`${TD} pl-6 min-w-0 overflow-hidden text-ellipsis`}>
-          <span className="font-semibold text-gray-900">{l.project}</span>
+          {/* Not bold and half see-through on purpose (Olivier, 2026-12-07): the screen hangs
+              in the office, and a name must not be readable from across the room. */}
+          <span data-naam className="font-normal text-gray-900/45">{l.project}</span>
           {l.opmerking && <span className="ml-2.5 text-[13px] text-gray-500">{l.opmerking}</span>}
         </div>
         <div role="cell" className={`${TD} text-right tabular-nums font-semibold text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || GEEN}</div>
