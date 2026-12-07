@@ -21,6 +21,30 @@ export async function GET(req: NextRequest) {
 
   try {
     const snap = await adminDb.collection("aanvragen").get()
+
+    // Who submitted each aanvraag, by name (Olivier, 2026-12-04: "Nu zien we
+    // alleen het kantoor en niet van wie het komt van dat kantoor"). An aanvraag
+    // from 2026-12-04 on carries the name (`userName`). For an older one the
+    // name on the account is looked up once and kept on the aanvraag, so the
+    // list does not read the accounts again every time. "" means: looked up,
+    // the account has no name, the address is shown.
+    const namen: Record<string, string> = {}
+    try {
+      const zonder = snap.docs.filter((doc) => doc.data().userName === undefined && typeof doc.data().userId === "string" && doc.data().userId)
+      const uids = [...new Set(zonder.map((doc) => doc.data().userId as string))]
+      await Promise.all(uids.map(async (uid) => {
+        const user = await adminDb.collection("users").doc(uid).get()
+        const naam = user.data()?.displayName
+        namen[uid] = typeof naam === "string" && !naam.includes("@") ? naam.trim().slice(0, 120) : ""
+      }))
+      for (const doc of zonder) {
+        const naam = namen[doc.data().userId as string]
+        if (naam !== undefined) doc.ref.update({ userName: naam }).catch(() => {})
+      }
+    } catch (err) {
+      console.error("[admin/aanvragen] namen van indieners niet gelezen:", err)
+    }
+
     const now = Date.now()
     const SIX_MINUTES = 6 * 60 * 1000
 
@@ -62,6 +86,7 @@ export async function GET(req: NextRequest) {
         return {
           id: doc.id,
           ...data,
+          userName: typeof data.userName === "string" ? data.userName : namen[data.userId] ?? "",
           createdAt: data.createdAt?.toDate?.()?.toISOString() ?? null,
         }
       })

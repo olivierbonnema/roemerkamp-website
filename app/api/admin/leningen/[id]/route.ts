@@ -4,6 +4,7 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { LENINGEN_COLLECTION, sanitizeLening } from "@/lib/leningen"
 import { leningenGewijzigd } from "@/lib/leningen-stand"
+import { koppelVelden } from "@/lib/lening-sync"
 
 // Admin-only: one row of the overview of loans on the dashboard of Beheer (see lib/leningen.ts).
 
@@ -22,7 +23,9 @@ async function verifyAdmin(req: NextRequest) {
 }
 
 // Change fields of a row, or move it: `{ status: "archief" }` after the notary,
-// `{ status: "actief" }` to put it back on the overview.
+// `{ status: "actief" }` to put it back on the overview. `{ aanvraagId }` links
+// a row that was typed by hand to an aanvraag, so it follows that aanvraag from
+// then on (lib/lening-sync.ts); `{ aanvraagId: "" }` takes the link away.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await verifyAdmin(req)
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -43,7 +46,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (status !== undefined && status !== "actief" && status !== "archief") {
     return NextResponse.json({ error: "Ongeldige status." }, { status: 400 })
   }
-  if (Object.keys(checked.fields).length === 0 && status === undefined) {
+  const koppel = body.aanvraagId
+  if (koppel !== undefined && (typeof koppel !== "string" || koppel.includes("/"))) {
+    return NextResponse.json({ error: "Ongeldige aanvraag." }, { status: 400 })
+  }
+  if (Object.keys(checked.fields).length === 0 && status === undefined && koppel === undefined) {
     return NextResponse.json({ error: "Niets om bij te werken." }, { status: 400 })
   }
 
@@ -55,6 +62,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const currentStatus = current.status === "archief" ? "archief" : "actief"
 
     const update: Record<string, unknown> = { ...checked.fields, updatedAt: FieldValue.serverTimestamp(), updatedBy: admin.email || "" }
+
+    // Linking to another aanvraag than the row has now, or taking the link away.
+    const huidigeAanvraag = typeof current.aanvraagId === "string" ? current.aanvraagId : ""
+    const koppelt = koppel !== undefined && koppel !== huidigeAanvraag
+    if (koppelt && koppel) {
+      const aanvraag = await adminDb.collection("aanvragen").doc(koppel).get()
+      if (!aanvraag.exists) return NextResponse.json({ error: "Aanvraag niet gevonden." }, { status: 404 })
+      const andere = await adminDb.collection(LENINGEN_COLLECTION).where("aanvraagId", "==", koppel).get()
+      if (andere.docs.some((d) => d.id !== id)) {
+        return NextResponse.json({ error: "Deze aanvraag hoort al bij een andere regel op het leningenoverzicht." }, { status: 409 })
+      }
+      Object.assign(update, { aanvraagId: koppel }, await koppelVelden(aanvraag.data() || {}, { ...current, ...checked.fields }))
+    }
+    if (koppelt && !koppel) {
+      Object.assign(update, { aanvraagId: "", aanvraagStatus: FieldValue.delete(), kantoor: FieldValue.delete(), indiener: FieldValue.delete() })
+    }
+
     const moved = status !== undefined && status !== currentStatus
     if (moved && status === "archief") {
       update.status = "archief"
@@ -64,6 +88,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       update.status = "actief"
       update.archivedAt = FieldValue.delete()
     }
+    // A colleague moved the row: it is no longer where the server put it.
+    if (moved && current.archiefReden !== undefined) update.archiefReden = FieldValue.delete()
     // Rows of the first version: once the bruto rente or the date is saved from
     // the form, what the board had (netto rente, the date as text) is dropped.
     // See leningFromStored in lib/leningen.ts.
@@ -83,7 +109,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         details: { project },
       })
     }
-    const changed = Object.keys(checked.fields)
+    const changed = [...Object.keys(checked.fields), ...(koppelt ? [koppel ? "gekoppeld aan aanvraag" : "losgemaakt van aanvraag"] : [])]
     if (changed.length > 0) {
       await logActivity({
         action: "lening_updated",

@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { quoteDefaultsFromAanvraag, sanitizeQuoteInput, type SavedQuote } from "@/lib/generators/quote-generator"
+import { leningNaQuote, leningNaStatus, leningNaVerwijderen } from "@/lib/lening-sync"
 
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
 
@@ -39,6 +40,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       targetType: "aanvraag",
       details: { naam },
     })
+
+    // Its row on the overview of loans goes to the archive (lib/lening-sync.ts).
+    await leningNaVerwijderen(id, { uid: admin.uid, email: admin.email || "" })
 
     return NextResponse.json({ success: true })
   } catch {
@@ -166,6 +170,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       })
     }
     // internalNote: silent update, intentionally no message, email, or log.
+
+    // The row of this aanvraag on the overview of loans follows what happened
+    // here (lib/lening-sync.ts). None of these calls can fail this request.
+    const wie = { uid: admin.uid, email: admin.email || "" }
+    if (savedQuote) await leningNaQuote(id, savedQuote.data, wie)
+    if (removeQuote && result.hadQuote) await leningNaQuote(id, null, wie)
+    if (status !== undefined || result.taken) await leningNaStatus(id, result.status, wie)
 
     // The answer carries the status that now stands, so Beheer can show it, and
     // the saved quote with the server stamps (savedAt/savedBy) so the dialog and

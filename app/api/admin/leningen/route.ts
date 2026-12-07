@@ -3,11 +3,12 @@ import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { leningenGewijzigd, leningenStand } from "@/lib/leningen-stand"
-import { EMPTY_LENING, LENINGEN_COLLECTION, leningFromAanvraag, leningFromStored, sanitizeLening, sortLeningen, type LeningFields } from "@/lib/leningen"
+import { EMPTY_LENING, LENINGEN_COLLECTION, leningFromStored, parseBedrag, sanitizeLening, sortLeningen, type LeningFields } from "@/lib/leningen"
+import { maakRijVoorAanvraag, vulHerkomstAan } from "@/lib/lening-sync"
 
 // Admin-only: the overview of loans on the dashboard of Beheer, the overview of loans that are being prepared
 // (see lib/leningen.ts). The rows live in a collection of their own. Nothing
-// here writes to an aanvraag.
+// here writes to an aanvraag. A row follows its aanvraag by lib/lening-sync.ts.
 
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
 
@@ -44,10 +45,36 @@ export async function GET(req: NextRequest) {
     const stand = await leningenStand().catch(() => null)
     // `?alleen=stand`: only the moment of the last change, one read. The screen
     // on the wall asks this every minute (see lib/leningen-stand.ts).
-    if (new URL(req.url).searchParams.get("alleen") === "stand") return NextResponse.json({ stand })
+    const alleen = new URL(req.url).searchParams.get("alleen")
+    if (alleen === "stand") return NextResponse.json({ stand })
 
     const snap = await adminDb.collection(LENINGEN_COLLECTION).get()
-    const leningen = sortLeningen(snap.docs.map((doc) => leningFromStored(doc.id, doc.data() || {}, toIso)))
+
+    // `?alleen=aanvragen`: the aanvragen that have no row yet, for the form of a
+    // row that was typed by hand ("Aanvraag in het portaal"). Short on purpose:
+    // only what is needed to recognise one.
+    if (alleen === "aanvragen") {
+      const gekoppeld = new Set(snap.docs.map((doc) => doc.data()?.aanvraagId).filter((id) => typeof id === "string" && id))
+      const aanvragen = (await adminDb.collection("aanvragen").get()).docs
+        .filter((doc) => !gekoppeld.has(doc.id))
+        .map((doc) => {
+          const d = doc.data() || {}
+          return {
+            id: doc.id,
+            naam: String(d.bedrijfsnaam || d.naam || "Aanvraag zonder naam"),
+            ingediend: toIso(d.createdAt),
+            bedrag: parseBedrag(typeof d.leningBedrag === "string" ? d.leningBedrag : "") ?? 0,
+            status: typeof d.status === "string" ? d.status : "ingediend",
+          }
+        })
+        .sort((a, b) => String(b.ingediend || "").localeCompare(String(a.ingediend || "")))
+      return NextResponse.json({ aanvragen })
+    }
+
+    // Rows that were linked before the row kept the status, the office and the
+    // submitter of its aanvraag get those once, here.
+    const erbij = await vulHerkomstAan(snap.docs.map((doc) => ({ id: doc.id, ref: doc.ref, data: doc.data() || {} })))
+    const leningen = sortLeningen(snap.docs.map((doc) => leningFromStored(doc.id, { ...(doc.data() || {}), ...(erbij[doc.id] || {}) }, toIso)))
     return NextResponse.json({ leningen, stand })
   } catch (err) {
     console.error("[admin/leningen] list failed:", err)
@@ -71,14 +98,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const col = adminDb.collection(LENINGEN_COLLECTION)
-    let fields: LeningFields
-    let aanvraagId = ""
 
     if (body.aanvraagId !== undefined) {
       if (typeof body.aanvraagId !== "string" || !body.aanvraagId || body.aanvraagId.includes("/")) {
         return NextResponse.json({ error: "Ongeldige aanvraag." }, { status: 400 })
       }
-      aanvraagId = body.aanvraagId
+      const aanvraagId = body.aanvraagId
       const aanvraag = await adminDb.collection("aanvragen").doc(aanvraagId).get()
       if (!aanvraag.exists) return NextResponse.json({ error: "Aanvraag niet gevonden." }, { status: 404 })
 
@@ -91,18 +116,30 @@ export async function POST(req: NextRequest) {
           { status: 409 },
         )
       }
-      fields = leningFromAanvraag(aanvraag.data() || {})
-      if (!fields.project) fields.project = "Aanvraag zonder naam"
-    } else {
-      const checked = sanitizeLening(body, { requireProject: true })
-      if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
-      fields = { ...EMPTY_LENING, ...checked.fields }
+      // The row as the aanvraag stands now: the terms of the saved quote-mail or
+      // termsheet, the ticks that go with them, the status, the office and the
+      // submitter. From here on it follows the aanvraag (lib/lening-sync.ts).
+      const made = await maakRijVoorAanvraag(aanvraagId, aanvraag.data() || {}, admin.email || "")
+      await logActivity({
+        action: "lening_created",
+        userId: admin.uid,
+        userEmail: admin.email || "",
+        targetId: made.id,
+        targetType: "lening",
+        details: { project: made.project, aanvraagId },
+      })
+      const saved = await col.doc(made.id).get()
+      return NextResponse.json({ success: true, lening: leningFromStored(made.id, saved.data() || {}, toIso) })
     }
+
+    const checked = sanitizeLening(body, { requireProject: true })
+    if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 })
+    const fields: LeningFields = { ...EMPTY_LENING, ...checked.fields }
 
     const ref = await col.add({
       ...fields,
       status: "actief",
-      aanvraagId,
+      aanvraagId: "",
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
       createdBy: admin.email || "",
@@ -116,7 +153,7 @@ export async function POST(req: NextRequest) {
       userEmail: admin.email || "",
       targetId: ref.id,
       targetType: "lening",
-      details: { project: fields.project, ...(aanvraagId ? { aanvraagId } : {}) },
+      details: { project: fields.project },
     })
 
     const saved = await ref.get()

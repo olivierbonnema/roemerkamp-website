@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebase-admin"
 import { verifyAdmin } from "@/lib/admin-auth"
 import { logActivity } from "@/lib/activity-log"
+import { leningNaTermsheet } from "@/lib/lening-sync"
 
 export async function GET(req: NextRequest) {
   const admin = await verifyAdmin(req)
@@ -64,6 +65,17 @@ export async function POST(req: NextRequest) {
         targetType: type,
         details: { name: name || "Naamloos" },
       })
+    }
+
+    // A termsheet that belongs to an aanvraag: what it says is kept on the
+    // aanvraag and carried to its row on the overview of loans, with the tick
+    // Termsheet (lib/lening-sync.ts). A document that was saved without the
+    // aanvraag in the request may have been linked when it was first saved.
+    if (type === "termsheet") {
+      const linked = typeof aanvraagId === "string" && aanvraagId ? aanvraagId : existing.exists ? existing.data()?.aanvraagId : ""
+      if (typeof linked === "string" && linked && !linked.includes("/")) {
+        await leningNaTermsheet(linked, { id, naam: typeof name === "string" ? name : "", data }, { uid: admin.uid, email: admin.email || "" })
+      }
     }
 
     return NextResponse.json({ success: true, id })

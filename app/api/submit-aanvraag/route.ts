@@ -8,6 +8,7 @@ import { isAdminEmail } from "@/lib/admin"
 import { colleagueNotificationRecipients, confirmationRecipient } from "@/lib/submission-recipients"
 import { DIRECT_UPLOAD_MAX_FILE_SIZE, adoptConceptFolder } from "@/lib/onedrive-direct"
 import { logActivity } from "@/lib/activity-log"
+import { leningBijNieuweAanvraag } from "@/lib/lening-sync"
 import { CONCEPT_COLLECTION, conceptDocId, isValidDraftId } from "@/lib/concepten"
 
 const ALLOWED_FILE_TYPES = new Set([
@@ -148,6 +149,10 @@ export async function POST(req: NextRequest) {
 
   const userId: string = decoded.uid
   const userEmail: string | null = decoded.email ?? null
+  // The name on the account of whoever submits, so Beheer sees the person and
+  // not only the office (Olivier, 2026-12-04). An account without a name of its
+  // own carries its address as name: that is no name.
+  const userName: string = typeof decoded.name === "string" && !decoded.name.includes("@") ? decoded.name.trim().slice(0, 120) : ""
   // Resolve via claim, falling back to the users doc, so a partner with a
   // stale token still stamps their firm's org on the new aanvraag — otherwise
   // colleagues wouldn't see it (see resolvePartnerOrg).
@@ -438,6 +443,7 @@ export async function POST(req: NextRequest) {
       // mailen. Terugvallen op de klant zou betekenen dat hij post krijgt over
       // een aanvraag die hij niet heeft ingediend.
       userEmail: userEmail ?? null,
+      userName,
       submittedByRole,
       partnerOrgId,
       status: "ingediend",
@@ -531,6 +537,17 @@ export async function POST(req: NextRequest) {
       targetType: "aanvraag",
       details: { naam: naam || "", bedrag: leningBedrag || "", role: submittedByRole },
     })
+  }
+
+  // The new aanvraag gets its row on the overview of loans in Beheer, under
+  // "Recent ontvangen". This cannot fail the submission: the function catches
+  // its own errors (lib/lening-sync.ts).
+  if (docRef) {
+    await leningBijNieuweAanvraag(
+      docRef.id,
+      { naam, bedrijfsnaam, leningBedrag, looptijd, status: "ingediend", partnerOrgId, userId, userEmail, userName },
+      { uid: userId, email: userEmail ?? "" },
+    )
   }
 
   /* ── Upload to OneDrive after the response is sent ── */
@@ -714,6 +731,7 @@ export async function POST(req: NextRequest) {
           <table style="width:100%;border-collapse:collapse;">
             ${section("Aanvrager", [
               row("Ingediend via partner", partnerOrgName),
+              row("Ingediend door", [userName.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"), userEmail && userName ? `(${userEmail})` : userEmail].filter(Boolean).join(" ")),
               row("Type aanvrager", fmt(aanvragerType)),
               row("Naam", fmt(naam)),
               row("Bedrijfsnaam", bedrijfsnaam),
