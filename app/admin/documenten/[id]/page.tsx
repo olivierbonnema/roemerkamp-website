@@ -13,6 +13,8 @@ import { generatePitch } from "@/lib/generators/pitch-generator"
 import EsignModal from "@/components/admin/esign-panel"
 import DocxPreviewModal from "@/components/admin/docx-preview-modal"
 import InvoiceDialog from "@/components/admin/invoice-dialog"
+import { useAutosave } from "@/lib/use-autosave"
+import { AutosaveRegel, KEEPALIVE_MAX } from "@/components/admin/autosave-regel"
 
 export default function EditDocumentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -64,6 +66,25 @@ export default function EditDocumentPage({ params }: { params: Promise<{ id: str
     return pitchRef.current?.getData()
   }
 
+  // The form saves by itself, a second after a change (lib/autosave.ts). The
+  // button Opslaan stays: it saves at once and logs the change.
+  const autosave = useAutosave<unknown>({
+    actief: !loading && !!doc,
+    lees: getFormData,
+    bewaar: async (formData, { laatste }) => {
+      if (!user || !doc) return false
+      const token = await user.getIdToken()
+      const body = JSON.stringify({ id, type: doc.type, name: deriveDocName(doc.type as string, formData), data: formData, status: doc.status || "concept", auto: true })
+      const res = await fetch("/api/admin/documents", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body,
+        keepalive: laatste && body.length < KEEPALIVE_MAX,
+      })
+      return res.ok
+    },
+  })
+
   const handleSave = async () => {
     if (!user || !doc) return
     setSaving(true)
@@ -71,11 +92,13 @@ export default function EditDocumentPage({ params }: { params: Promise<{ id: str
       const formData = getFormData()
       const name = deriveDocName(doc.type as string, formData)
       const token = await user.getIdToken()
-      await fetch("/api/admin/documents", {
+      const res = await fetch("/api/admin/documents", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ id, type: doc.type, name, data: formData, status: doc.status || "concept" }),
       })
+      if (!res.ok) throw new Error("not saved")
+      autosave.opgeslagen()
     } catch {
       alert("Opslaan mislukt.")
     } finally {
@@ -317,8 +340,10 @@ export default function EditDocumentPage({ params }: { params: Promise<{ id: str
         </div>
       </div>
 
+      <AutosaveRegel status={autosave.status} />
+
       {/* Form - full width */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5">
+      <div className="bg-white rounded-xl border border-gray-200 p-5" {...autosave.vangAanraking}>
         {isTermsheet ? (
           <TermsheetForm ref={termsheetRef} initialData={docData} settings={settings} />
         ) : (

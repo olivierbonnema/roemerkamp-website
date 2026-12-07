@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useCallback, useMemo } from "react"
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Download, Save, ArrowLeft, Eye } from "lucide-react"
@@ -10,6 +10,14 @@ import { generateTermsheet } from "@/lib/generators/termsheet-generator"
 import { generatePitch } from "@/lib/generators/pitch-generator"
 import DocxPreviewModal from "@/components/admin/docx-preview-modal"
 import Link from "next/link"
+import { useAutosave } from "@/lib/use-autosave"
+import { AutosaveRegel, KEEPALIVE_MAX } from "@/components/admin/autosave-regel"
+
+// A new document that saved itself is remembered in this tab, so loading the
+// page again (the wrong key, the button of the browser) opens the saved
+// document instead of an empty form. See the effect in the page.
+const NIEUW_BEWAARD = "doc-nieuw-bewaard"
+const NIEUW_BEWAARD_MAX_MS = 12 * 60 * 60 * 1000
 
 export default function NieuwDocumentPage() {
   const { user } = useAuth()
@@ -63,6 +71,12 @@ export default function NieuwDocumentPage() {
     return null
   }, [isPrefill])
 
+  // The id this document gets when it is saved, by itself or with the button:
+  // one id, so the two never make two documents.
+  const docId = useRef("")
+  if (!docId.current) docId.current = crypto.randomUUID()
+  const [terugNaarBewaard, setTerugNaarBewaard] = useState(false)
+
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [showPreview, setShowPreview] = useState(false)
@@ -94,6 +108,57 @@ export default function NieuwDocumentPage() {
     return pitchRef.current?.getData()
   }
 
+  // The form saves by itself, a second after the first change (lib/autosave.ts).
+  // That first save makes the document; from then on it is in the list of
+  // documents, also when this page is left without the button Opslaan.
+  const autosave = useAutosave<unknown>({
+    actief: settingsLoaded && !terugNaarBewaard,
+    lees: getFormData,
+    bewaar: async (formData, { laatste }) => {
+      if (!user) return false
+      const token = await user.getIdToken()
+      const body = JSON.stringify({ id: docId.current, type: docType, name: deriveDocName(docType, formData), data: formData, status: "concept", auto: true, ...(prefillAanvraagId ? { aanvraagId: prefillAanvraagId } : {}) })
+      const res = await fetch("/api/admin/documents", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body,
+        keepalive: laatste && body.length < KEEPALIVE_MAX,
+      })
+      // Not when the page is being left: the note is for a reload of this page.
+      if (res.ok && !laatste) {
+        try { sessionStorage.setItem(NIEUW_BEWAARD, JSON.stringify({ id: docId.current, type: docType, op: Date.now() })) } catch { /* the document is saved all the same */ }
+      }
+      return res.ok
+    },
+  })
+
+  // This page was loaded again in the same tab after the new document had
+  // saved itself: open that document. Only when the browser loaded this very
+  // address (a reload), not when a colleague starts a new document from
+  // another page of Beheer.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(NIEUW_BEWAARD)
+      if (!raw) return
+      const bewaard = JSON.parse(raw) as { id?: unknown; type?: unknown; op?: unknown }
+      const geladen = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.name
+      const vers = typeof bewaard.op === "number" && Date.now() - bewaard.op < NIEUW_BEWAARD_MAX_MS
+      if (typeof bewaard.id === "string" && /^[0-9a-f-]{36}$/.test(bewaard.id) && bewaard.type === docType && vers && geladen === window.location.href && !prefillData) {
+        sessionStorage.removeItem(NIEUW_BEWAARD)
+        setTerugNaarBewaard(true)
+        router.replace(`/admin/documenten/${bewaard.id}`)
+      }
+    } catch {
+      // an empty form is what there was before
+    }
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Another page of Beheer is opened: the note is not needed any more. A
+  // reload does not come here, which is why the note is still there after it.
+  useLayoutEffect(() => () => { try { sessionStorage.removeItem(NIEUW_BEWAARD) } catch { /* nothing to remove */ } }, [])
+
   const handleSave = async () => {
     if (!user) return
     setSaving(true)
@@ -104,11 +169,14 @@ export default function NieuwDocumentPage() {
       const res = await fetch("/api/admin/documents", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ id: crypto.randomUUID(), type: docType, name, data: formData, status: "concept", ...(prefillAanvraagId ? { aanvraagId: prefillAanvraagId } : {}) }),
+        body: JSON.stringify({ id: docId.current, type: docType, name, data: formData, status: "concept", ...(prefillAanvraagId ? { aanvraagId: prefillAanvraagId } : {}) }),
       })
       if (res.ok) {
+        autosave.opgeslagen()
         const result = await res.json()
         router.push(`/admin/documenten/${result.id}`)
+      } else {
+        alert("Opslaan mislukt.")
       }
     } catch {
       alert("Opslaan mislukt.")
@@ -244,8 +312,10 @@ export default function NieuwDocumentPage() {
         </div>
       )}
 
+      <AutosaveRegel status={autosave.status} nieuw extra="Het document staat bij Documenten" />
+
       {/* Form */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5">
+      <div className="bg-white rounded-xl border border-gray-200 p-5" {...autosave.vangAanraking}>
         {docType === "termsheet" ? (
           <TermsheetForm ref={termsheetRef} initialData={prefillData} settings={settings} />
         ) : (
