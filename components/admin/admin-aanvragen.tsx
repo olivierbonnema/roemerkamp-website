@@ -8,7 +8,7 @@ import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type 
 import QuoteDialog, { fmtSavedAt, shortUser } from "./quote-dialog"
 import { quoteSummaryLine, type SavedQuote, type SavedQuoteInput } from "@/lib/generators/quote-generator"
 import { actueleCondities, fmtBedrag, fmtPct, type TermsheetStand } from "@/lib/leningen"
-import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Landmark, Ban, FileText } from "lucide-react"
+import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Ban, FileText } from "lucide-react"
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
 import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
@@ -1157,17 +1157,6 @@ export function AdminAanvragen() {
               >
                 {a.quote?.savedAt ? "Quote-mail bewerken" : "Quote-mail"}
               </button>
-
-              {/* The overview of loans that are being prepared, on the dashboard of Beheer */}
-              {opOverzicht[a.id] && (
-                <a
-                  href="/admin"
-                  className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1.5"
-                >
-                  <Landmark size={12} />
-                  {opOverzicht[a.id] === "gefund" ? "Lening gefund" : opOverzicht[a.id] === "afgevallen" ? "Lening afgevallen" : "Op leningenoverzicht"}
-                </a>
-              )}
 
               {/* Internal note (admin-only) */}
               <button

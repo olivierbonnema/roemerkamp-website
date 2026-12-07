@@ -5,7 +5,7 @@ import { Ban, Check, CircleCheck, Maximize2, Pencil, Plus, RotateCcw, Trash2 } f
 import { auth } from "@/lib/firebase"
 import {
   AANVRAAG_STATUS_OP_RIJ, AFGEVALLEN_REDEN_MAX, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN, LENING_LIJSTEN,
-  afgevallenRedenTekst, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
+  afgevallenRedenTekst, behandelingskostenTekst, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
   type Lening, type LeningFase, type LeningLijst,
 } from "@/lib/leningen"
@@ -35,6 +35,7 @@ interface FormState {
   ltv: string
   passeerDatum: string
   opmerking: string
+  behandelingskosten: string
   gefund: boolean
   quote: boolean
   termsheet: boolean
@@ -59,6 +60,7 @@ function formFrom(l: Lening | null): FormState {
     ltv: s.ltv,
     passeerDatum: s.passeerDatum,
     opmerking: s.opmerking,
+    behandelingskosten: s.behandelingskosten === null ? "" : String(s.behandelingskosten),
     gefund: s.gefund,
     quote: s.quote,
     termsheet: s.termsheet,
@@ -462,6 +464,11 @@ export function AdminLeningen() {
       <td className={`${TD} pl-5 !whitespace-normal`}>
         <span className="font-medium text-gray-900 break-words">{l.project}</span>
         {l.opmerking && <span className="block text-[12px] text-gray-500 mt-0.5">{l.opmerking}</span>}
+        {l.lijst === "gefund" && (
+          <span data-behandelingskosten className="block text-[12px] text-gray-600 mt-0.5">
+            <span className="text-gray-400">Behandelingskosten:</span> {l.behandelingskosten === null ? "nog niet ingevuld" : fmtBedrag(l.behandelingskosten) || "€ 0"}
+          </span>
+        )}
         {l.lijst === "afgevallen" && afgevallenRedenTekst(l) && (
           <span data-reden className="block text-[12px] text-gray-600 mt-0.5"><span className="text-gray-400">Reden:</span> {afgevallenRedenTekst(l)}</span>
         )}
@@ -541,7 +548,7 @@ export function AdminLeningen() {
         <Total label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
         <Total label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
         <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(totals.gefundAantal)} />
-        <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
+        <Total label="Behandelingskosten" value={fmtBedrag(totals.behandelingskosten) || "€ 0"} sub={behandelingskostenTekst(totals)} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-5">
@@ -726,6 +733,13 @@ export function AdminLeningen() {
                 <Field label="Passeerdatum">
                   <input type="date" value={form.passeerDatum} onChange={(e) => set("passeerDatum", e.target.value)} min="2000-01-01" max="2100-12-31" className={INPUT} />
                 </Field>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="col-span-2">
+                  <Field label="Behandelingskosten" hint="In euro. Komt uit de quote-mail of de termsheet als die er is.">
+                    <input value={form.behandelingskosten} onChange={(e) => set("behandelingskosten", e.target.value)} inputMode="decimal" className={INPUT} data-behandelingskosten-veld />
+                  </Field>
+                </div>
               </div>
               <Field label="Opmerking">
                 <textarea value={form.opmerking} onChange={(e) => set("opmerking", e.target.value)} maxLength={1000} rows={2} className={INPUT} />

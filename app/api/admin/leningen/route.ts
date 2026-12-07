@@ -4,7 +4,7 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { leningenGewijzigd, leningenStand } from "@/lib/leningen-stand"
 import { EMPTY_LENING, LENINGEN_COLLECTION, leningFromStored, parseBedrag, sanitizeLening, sortLeningen, type LeningFields } from "@/lib/leningen"
-import { maakRijVoorAanvraag, vulHerkomstAan } from "@/lib/lening-sync"
+import { maakRijVoorAanvraag, vulBehandelingskostenAan, vulHerkomstAan } from "@/lib/lening-sync"
 
 // Admin-only: the overview of loans on the dashboard of Beheer, the overview of loans that are being prepared
 // (see lib/leningen.ts). The rows live in a collection of their own. Nothing
@@ -74,8 +74,12 @@ export async function GET(req: NextRequest) {
 
     // Rows that were linked before the row kept the status, the office and the
     // submitter of its aanvraag get those once, here.
-    const erbij = await vulHerkomstAan(snap.docs.map((doc) => ({ id: doc.id, ref: doc.ref, data: doc.data() || {} })))
-    const leningen = sortLeningen(snap.docs.map((doc) => leningFromStored(doc.id, { ...(doc.data() || {}), ...(erbij[doc.id] || {}) }, toIso)))
+    const rijen = snap.docs.map((doc) => ({ id: doc.id, ref: doc.ref, data: doc.data() || {} }))
+    const erbij = await vulHerkomstAan(rijen)
+    // And the behandelingskosten of the quote-mail or termsheet, for rows from
+    // before a row kept them. Also once per row.
+    const kosten = await vulBehandelingskostenAan(rijen)
+    const leningen = sortLeningen(snap.docs.map((doc) => leningFromStored(doc.id, { ...(doc.data() || {}), ...(erbij[doc.id] || {}), ...(kosten[doc.id] || {}) }, toIso)))
     return NextResponse.json({ leningen, stand })
   } catch (err) {
     console.error("[admin/leningen] list failed:", err)

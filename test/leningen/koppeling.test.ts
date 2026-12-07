@@ -578,6 +578,54 @@ async function main() {
   r = await listForAdviser(req("GET", "/api/aanvragen", ADVISER))
   ok("the adviser's own list still answers", r.status === 200)
 
+  /* ---------- behandelingskosten on the row (2026-12-07) ---------- */
+  reset()
+  seedOld("K1")
+  await lijst()
+  ok("a row of an aanvraag without quote or termsheet has no amount", rijVan("K1").behandelingskosten === null)
+  r = await aanvraagPatch("K1", { quote: quote({ behandelingskosten: 4500 }) })
+  ok("a saved quote-mail carries its behandelingskosten to the row", r.status === 200 && rijVan("K1").behandelingskosten === 4500)
+  r = await aanvraagPatch("K1", { quote: quote({ behandelingskosten: 0 }) })
+  ok("a quote-mail that names none leaves the amount on the row", rijVan("K1").behandelingskosten === 4500)
+  r = await docSave({ id: "TS-k1", type: "termsheet", name: "Termsheet - Proef", data: termsheet({ entreekosten: { afsluit: 6000, opstart: 1500, annulering: 0 } }), status: "concept", aanvraagId: "K1" })
+  ok("a saved termsheet carries its afsluitkosten to the row and keeps them on the aanvraag", r.status === 200 && rijVan("K1").behandelingskosten === 6000 && aanvraag("K1")?.termsheet?.velden?.behandelingskosten === 6000)
+  r = await leningPatch(rijVan("K1").id, { behandelingskosten: "7.250" })
+  ok("an amount typed on the overview is stored", r.status === 200 && rijVan("K1").behandelingskosten === 7250, JSON.stringify(rijVan("K1").behandelingskosten))
+  r = await leningPatch(rijVan("K1").id, { behandelingskosten: "veel" })
+  ok("nonsense is refused and nothing changes", r.status === 400 && rijVan("K1").behandelingskosten === 7250)
+  r = await leningPatch(rijVan("K1").id, { behandelingskosten: "" })
+  ok("emptied on the overview: no amount", r.status === 200 && rijVan("K1").behandelingskosten === null)
+
+  // Rows from before a row kept the amount: filled in once, when the list is read.
+  reset()
+  seedOld("K2", { leningRij: true, quote: { ...quote({ behandelingskosten: 4000 }), savedAt: "2026-12-01T10:00:00.000Z", savedBy: "collega@langefa.nl" } })
+  seedOld("K3", { leningRij: true, quote: { ...quote({ behandelingskosten: 4000 }), savedAt: "2026-12-01T10:00:00.000Z", savedBy: "collega@langefa.nl" }, termsheet: { docId: "TS-k3", naam: "Termsheet", savedAt: "2026-12-02T10:00:00.000Z", savedBy: "collega@langefa.nl", velden: { hoofdsom: 425000 } } })
+  seedOld("K4", { leningRij: true })
+  fakeDb.collection("documents").doc("TS-k3").set({ type: "termsheet", aanvraagId: "K3", name: "Termsheet", data: termsheet({ entreekosten: { afsluit: 5500, opstart: 1500, annulering: 0 } }) })
+  for (const id of ["K2", "K3", "K4"]) fakeDb.collection("leningen").doc("rij-" + id).set({ project: "Proef " + id, hoofdsom: 400000, status: "actief", aanvraagId: id, aanvraagStatus: "in_behandeling", kantoor: "", indiener: "" })
+  fakeDb.collection("leningen").doc("rij-hand").set({ project: "Met de hand", hoofdsom: 300000, status: "archief", lijst: "gefund", aanvraagId: "" })
+  r = await leningen()
+  j = await r.json()
+  const kosten = (id: string) => (j.leningen as Row[]).find((l) => l.id === id)?.behandelingskosten
+  ok("an older row gets the amount of the saved quote-mail", r.status === 200 && kosten("rij-K2") === 4000 && rij("rij-K2")?.behandelingskosten === 4000)
+  ok("the termsheet was saved later: its document is read for the amount", kosten("rij-K3") === 5500 && rij("rij-K3")?.behandelingskosten === 5500)
+  ok("neither names an amount: none, and that is kept so the row is not looked at again", kosten("rij-K4") === null && rij("rij-K4")?.behandelingskosten === null && "behandelingskosten" in (rij("rij-K4") as Row))
+  ok("a row typed by hand is left alone", kosten("rij-hand") === null && !("behandelingskosten" in (rij("rij-hand") as Row)))
+  fakeDb.failures = { "get:aanvragen": 1, "get:documents": 1 }
+  r = await leningen()
+  ok("the second time no aanvraag and no document is read", r.status === 200 && fakeDb.failures["get:aanvragen"] === 1 && fakeDb.failures["get:documents"] === 1)
+  fakeDb.failures = {}
+  seedOld("K5", { leningRij: true, quote: { ...quote({ behandelingskosten: 3000 }), savedAt: "2026-12-01T10:00:00.000Z", savedBy: "collega@langefa.nl" } })
+  fakeDb.collection("leningen").doc("rij-K5").set({ project: "Proef K5", hoofdsom: 400000, status: "actief", aanvraagId: "K5", aanvraagStatus: "in_behandeling", kantoor: "", indiener: "" })
+  fakeDb.failures = { "get:aanvragen": 1 }
+  r = await leningen()
+  j = await r.json()
+  ok("the aanvraag cannot be read: the list still comes, without the amount", r.status === 200 && kosten("rij-K5") === null && !("behandelingskosten" in (rij("rij-K5") as Row)))
+  fakeDb.failures = {}
+  r = await leningen()
+  j = await r.json()
+  ok("and the next time it is filled in", kosten("rij-K5") === 3000)
+
   console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`)
   process.exit(fails === 0 ? 0 : 1)
 }
