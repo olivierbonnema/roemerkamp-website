@@ -3,12 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import type { KadasterPerceel } from "@/lib/kadaster"
-import { isKikObject, kikAanduiding, KIK_PRIJS, KIK_PRODUCTEN, leesAanduiding, type KikGekocht, type KikObject, type KikOmgeving, type KikProduct } from "@/lib/kik-producten"
+import { isKikObject, kikAanduiding, KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, leesAanduiding, type KikGekocht, type KikObject, type KikOmgeving, type KikProduct } from "@/lib/kik-producten"
 
-// The part of the Kadaster dialog that orders eigendomsinformatie and
-// hypotheekinformatie (KIK Inzage). Every order in the real environment is
-// charged by the Kadaster, so each one is asked for with the price named, and
-// a product that is already there is shown instead of ordered again.
+// The part of the Kadaster dialog that orders eigendomsinformatie,
+// hypotheekinformatie and the kadastrale kaart (KIK Inzage). Every order in the
+// real environment is charged by the Kadaster, so each one is asked for with
+// the price named, and a product that is already there is shown instead of
+// ordered again.
+//
+// `klaarzetten`: the products a colleague ticked in the window "Checks
+// uitvoeren". For those the question with the price stands open for every
+// parcel as soon as the colleague is logged in at the Kadaster. Nothing is
+// ordered by ticking: each order still takes its own click on "Opvragen en
+// betalen".
 // Routes: /api/admin/kadaster/koppeling and
 // /api/admin/aanvragen/[id]/kadaster/product. How it works: lib/kadaster-kik.ts.
 
@@ -20,7 +27,7 @@ interface Rij { sleutel: string; aanduiding: string; object: KikObject | null; p
 
 interface Vraag { rij: Rij; product: KikProduct; opnieuw: boolean }
 
-const PRODUCTEN: KikProduct[] = ["eigendomsinformatie", "hypotheekinformatie"]
+const PRODUCTEN = KIK_PRODUCT_VOLGORDE
 const TEST_VOORBEELD = "Midwolda M 1752"
 
 const dag = (ms: number) => new Date(ms).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })
@@ -35,10 +42,14 @@ async function bearer(): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${token}` }
 }
 
-export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { aanvraagId: string; object: number; adresId: string; percelen: KadasterPerceel[] }) {
+export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaarzetten }: { aanvraagId: string; object: number; adresId: string; percelen: KadasterPerceel[]; klaarzetten?: KikProduct[] }) {
   const [koppeling, setKoppeling] = useState<Koppeling | null>(null)
   const [producten, setProducten] = useState<KikGekocht[]>([])
-  const [vraag, setVraag] = useState<Vraag | null>(null)
+  const [productenGeladen, setProductenGeladen] = useState(false)
+  // The questions that stand open, per product and object: true when the
+  // product was ordered before and would be paid for again.
+  const [vragen, setVragen] = useState<Record<string, boolean>>({})
+  const klaarGezet = useRef("")
   const [bezig, setBezig] = useState("")
   // What happened last, per product and object: an error, or the pdf to save.
   const [uitkomst, setUitkomst] = useState<Record<string, { fout?: string; regels?: string[]; pdfUrl?: string; bestandsnaam?: string }>>({})
@@ -56,7 +67,10 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
   const laadProducten = useCallback(async () => {
     try {
       const res = await fetch(`/api/admin/aanvragen/${aanvraagId}/kadaster/product`, { headers: await bearer() })
-      if (res.ok) setProducten(((await res.json()) as { producten: KikGekocht[] }).producten)
+      if (res.ok) {
+        setProducten(((await res.json()) as { producten: KikGekocht[] }).producten)
+        setProductenGeladen(true)
+      }
     } catch { /* an order then says so itself when the product is already there */ }
   }, [aanvraagId])
 
@@ -72,14 +86,35 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
 
   useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL(u)) }, [])
 
+  // The products ticked under "Checks uitvoeren": their questions are opened
+  // once per address, for the parcels that do not have the product yet. Only
+  // when it is known what was ordered before, so nothing is offered twice.
+  useEffect(() => {
+    if (!klaarzetten || klaarzetten.length === 0 || !productenGeladen) return
+    if (!koppeling || !koppeling.ingesteld || !koppeling.gekoppeld || koppeling.omgeving !== "productie") return
+    const merk = `${object}:${adresId}`
+    if (klaarGezet.current === merk) return
+    klaarGezet.current = merk
+    const open: Record<string, boolean> = {}
+    for (const p of percelen) {
+      const kandidaat = { gemeente: p.gemeente, sectie: p.sectie, perceelnummer: p.perceelnummer, appartementsindex: p.appartementsindex }
+      if (!isKikObject(kandidaat)) continue
+      for (const product of klaarzetten) {
+        const er = producten.some((g) => g.product === product && g.omgeving === koppeling.omgeving && g.aanduiding === kikAanduiding(kandidaat))
+        if (!er) open[`${product}:${p.identificatie}`] = false
+      }
+    }
+    setVragen(open)
+  }, [klaarzetten, productenGeladen, koppeling, object, adresId, percelen, producten])
+
   if (!koppeling) return null
 
   if (!koppeling.ingesteld) {
     return (
       <section className="border border-gray-200 rounded-xl bg-white px-5 py-4" data-kik="niet-ingesteld">
-        <h4 className="font-serif text-[15px] text-[#1E3A5F] mb-1.5">Eigendom en hypotheken</h4>
+        <h4 className="font-serif text-[15px] text-[#1E3A5F] mb-1.5">Eigendom, hypotheken en kaart</h4>
         <p className="text-[13px] font-sans text-gray-600">
-          De eigenaar en de ingeschreven hypotheken kunnen hier worden opgevraagd zodra de koppeling met KIK Inzage van het Kadaster is ingesteld.
+          De eigenaar, de ingeschreven hypotheken en de kadastrale kaart kunnen hier worden opgevraagd zodra de koppeling met KIK Inzage van het Kadaster is ingesteld.
         </p>
       </section>
     )
@@ -96,6 +131,8 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
 
   const gekocht = (rij: Rij, product: KikProduct) =>
     rij.object ? producten.find((p) => p.product === product && p.omgeving === koppeling.omgeving && p.aanduiding === kikAanduiding(rij.object as KikObject)) : undefined
+
+  const sluitVraag = (sleutel: string) => setVragen((v) => { const over = { ...v }; delete over[sleutel]; return over })
 
   async function inloggen() {
     setKoppelFout("")
@@ -132,7 +169,7 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
 
   async function opvragen(v: Vraag) {
     const sleutel = `${v.product}:${v.rij.sleutel}`
-    setVraag(null)
+    sluitVraag(sleutel)
     setBezig(sleutel)
     setUitkomst((u) => ({ ...u, [sleutel]: {} }))
     try {
@@ -196,7 +233,7 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
 
   return (
     <section className="border border-gray-200 rounded-xl bg-white px-5 py-4" data-kik={test ? "test" : "echt"}>
-      <h4 className="font-serif text-[15px] text-[#1E3A5F] mb-1.5">Eigendom en hypotheken</h4>
+      <h4 className="font-serif text-[15px] text-[#1E3A5F] mb-1.5">Eigendom, hypotheken en kaart</h4>
 
       {test && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2.5 mb-3" data-testomgeving>
@@ -207,7 +244,7 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
             <span className="block text-[12px] font-medium font-sans text-amber-900 mb-1">Kadastrale aanduiding uit de testgevallen</span>
             <input
               value={testAanduiding}
-              onChange={(e) => { setTestAanduiding(e.target.value); setVraag(null) }}
+              onChange={(e) => { setTestAanduiding(e.target.value); setVragen({}) }}
               className="w-full border border-amber-200 rounded-lg px-3 py-1.5 text-sm font-sans text-gray-900 bg-white focus:outline-none focus:border-[#1E3A5F]"
             />
           </label>
@@ -222,7 +259,7 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
       ) : (
         <div data-niet-gekoppeld>
           <p className="text-[13px] font-sans text-gray-600">
-            Log in bij het Kadaster om de eigenaar en de hypotheken op te vragen. Dat gaat met eHerkenning, in een nieuw tabblad, en blijft 7 dagen geldig.
+            Log in bij het Kadaster om de eigenaar, de hypotheken en de kadastrale kaart op te vragen. Dat gaat met eHerkenning, in een nieuw tabblad, en blijft 7 dagen geldig.
           </p>
           <button type="button" onClick={inloggen} className={`${KNOP_VOL} mt-2.5`}>Inloggen bij het Kadaster</button>
         </div>
@@ -244,7 +281,7 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
             const sleutel = `${product}:${rij.sleutel}`
             const er = gekocht(rij, product)
             const u = uitkomst[sleutel] || {}
-            const gevraagd = vraag && vraag.product === product && vraag.rij.sleutel === rij.sleutel ? vraag : null
+            const gevraagd: Vraag | null = vragen[sleutel] !== undefined ? { rij, product, opnieuw: vragen[sleutel] } : null
             return (
               <div key={product} className="mt-2" data-kik-product={product}>
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
@@ -256,11 +293,11 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
                       <p className="text-[12px] font-sans text-gray-500" data-gekocht>Opgevraagd op {dag(er.gekochtOp)}{er.doorNaam ? ` door ${er.doorNaam}` : ""}</p>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1.5">
                         {er.bewaard && <button type="button" onClick={() => openen(er, sleutel)} className={KNOP}>Openen</button>}
-                        {!gevraagd && <button type="button" disabled={!!bezig} onClick={() => setVraag({ rij, product, opnieuw: true })} className={LINK}>Opnieuw opvragen</button>}
+                        {!gevraagd && <button type="button" disabled={!!bezig} onClick={() => setVragen((v) => ({ ...v, [sleutel]: true }))} className={LINK}>Opnieuw opvragen</button>}
                       </div>
                     </div>
                   ) : (
-                    !gevraagd && <button type="button" disabled={!!bezig} onClick={() => setVraag({ rij, product, opnieuw: false })} className={KNOP}>Opvragen</button>
+                    !gevraagd && <button type="button" disabled={!!bezig} onClick={() => setVragen((v) => ({ ...v, [sleutel]: false }))} className={KNOP}>Opvragen</button>
                   )}
                 </div>
 
@@ -270,12 +307,12 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen }: { a
                       {KIK_PRODUCTEN[product].naam} van {rij.aanduiding} opvragen bij het Kadaster?{" "}
                       {test
                         ? "Dit is de testomgeving: het kost niets."
-                        : `Het Kadaster brengt hiervoor € ${KIK_PRIJS} exclusief btw in rekening${product === "hypotheekinformatie" ? ", ook als er geen hypotheek is ingeschreven" : ""}.`}
+                        : `Het Kadaster brengt hiervoor € ${KIK_PRODUCTEN[product].prijs} exclusief btw in rekening${product === "hypotheekinformatie" ? ", ook als er geen hypotheek is ingeschreven" : ""}.`}
                       {gevraagd.opnieuw && !test ? " Dit product is al eerder opgevraagd, dus u betaalt opnieuw." : ""}
                     </p>
                     <div className="flex gap-2 mt-2.5">
-                      <button type="button" onClick={() => opvragen(gevraagd)} className={KNOP_VOL}>{test ? "Opvragen" : "Opvragen en betalen"}</button>
-                      <button type="button" onClick={() => setVraag(null)} className={KNOP}>Annuleren</button>
+                      <button type="button" disabled={!!bezig} onClick={() => opvragen(gevraagd)} className={KNOP_VOL}>{test ? "Opvragen" : "Opvragen en betalen"}</button>
+                      <button type="button" onClick={() => sluitVraag(sleutel)} className={KNOP}>Annuleren</button>
                     </div>
                   </div>
                 )}

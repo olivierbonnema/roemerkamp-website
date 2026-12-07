@@ -8,7 +8,8 @@ import { maakRijVoorAanvraag, vulHerkomstAan } from "@/lib/lening-sync"
 
 // Admin-only: the overview of loans on the dashboard of Beheer, the overview of loans that are being prepared
 // (see lib/leningen.ts). The rows live in a collection of their own. Nothing
-// here writes to an aanvraag. A row follows its aanvraag by lib/lening-sync.ts.
+// here writes to an aanvraag, except its status when a row is moved to Gefund
+// or Afgevallen ([id]/route.ts). A row follows its aanvraag by lib/lening-sync.ts.
 
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
 

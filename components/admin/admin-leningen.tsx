@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react"
 import { Ban, Check, CircleCheck, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
-  AANVRAAG_STATUS_OP_RIJ, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN, LENING_LIJSTEN,
-  dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
+  AANVRAAG_STATUS_OP_RIJ, AFGEVALLEN_REDEN_MAX, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN, LENING_LIJSTEN,
+  afgevallenRedenTekst, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
   type Lening, type LeningFase, type LeningLijst,
 } from "@/lib/leningen"
@@ -212,6 +212,8 @@ export function AdminLeningen() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   // The aanvragen without a row, read when the form of a row opens.
   const [keuzes, setKeuzes] = useState<AanvraagKeuze[]>([])
+  // A row on its way to Afgevallen: the colleague is asked why. null = closed.
+  const [afvallen, setAfvallen] = useState<{ id: string; reden: string } | null>(null)
   // The view for the screen on the wall, and when the list was last read.
   const [scherm, setScherm] = useState(false)
   const [bijgewerkt, setBijgewerkt] = useState<Date | null>(null)
@@ -268,6 +270,13 @@ export function AdminLeningen() {
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   }, [editing, saving])
+
+  useEffect(() => {
+    if (!afvallen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setAfvallen(null) }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [afvallen])
 
   // While the view for the screen is open: every minute the server is asked
   // whether anything changed, which costs one read. Only when it did, and once
@@ -349,8 +358,20 @@ export function AdminLeningen() {
     { id: "actief", label: "Overzicht", n: active.length },
     ...LENING_LIJSTEN.map((lijst) => ({ id: lijst.id, label: lijst.label, n: lijsten[lijst.id].length })),
   ]
-  const naarLijst = (l: Lening, lijst: LeningLijst) => act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief", lijst }))
-  const totals = leningTotals(active)
+  // To Gefund at once. To Afgevallen by way of a small window that asks for
+  // the reason (Olivier, 2026-12-07); the reason is not required.
+  const naarLijst = (l: Lening, lijst: LeningLijst) => {
+    if (lijst === "afgevallen") { setError(""); setAfvallen({ id: l.id, reden: "" }); return }
+    return act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief", lijst }))
+  }
+  const bevestigAfvallen = () => {
+    const l = leningen.find((r) => r.id === afvallen?.id)
+    if (!l || !afvallen) return
+    const reden = afvallen.reden.trim()
+    setAfvallen(null)
+    return act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief", lijst: "afgevallen", reden }))
+  }
+  const totals = leningTotals(active, leningen.filter((l) => l.status === "archief" && l.lijst === "gefund"))
   const perFase = faseTotals(active)
 
   function openForm(l: Lening | null) {
@@ -441,6 +462,9 @@ export function AdminLeningen() {
       <td className={`${TD} pl-5 !whitespace-normal`}>
         <span className="font-medium text-gray-900 break-words">{l.project}</span>
         {l.opmerking && <span className="block text-[12px] text-gray-500 mt-0.5">{l.opmerking}</span>}
+        {l.lijst === "afgevallen" && afgevallenRedenTekst(l) && (
+          <span data-reden className="block text-[12px] text-gray-600 mt-0.5"><span className="text-gray-400">Reden:</span> {afgevallenRedenTekst(l)}</span>
+        )}
         {l.aanvraagId && <Herkomst l={l} />}
       </td>
       <td className={`${TD} text-right tabular-nums font-medium text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || NONE}</td>
@@ -516,7 +540,7 @@ export function AdminLeningen() {
         <Total label="Uitstaande quotes" value={fmtBedragKort(perFase.quote.hoofdsom)} sub={leningenTekst(perFase.quote.aantal)} fase="quote" />
         <Total label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
         <Total label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
-        <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(active.filter((l) => l.gefund).length)} />
+        <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(totals.gefundAantal)} />
         <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
       </div>
 
@@ -534,7 +558,7 @@ export function AdminLeningen() {
         ))}
         <button
           onClick={openScherm}
-          title="Alleen de leningen met een termsheet of een quote en de totalen, op het hele scherm"
+          title="Alleen de leningen en de totalen, op het hele scherm"
           className="ml-auto px-4 py-2 text-[13px] font-medium font-sans rounded-full bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors inline-flex items-center gap-1.5"
         >
           <Maximize2 size={14} />
@@ -577,7 +601,7 @@ export function AdminLeningen() {
             )
           })}
           <p className="text-[12px] text-gray-400 font-sans max-w-3xl leading-relaxed">
-            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar de lijst Afgevallen.
+            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar de lijst Afgevallen. Andersom ook: zet je een lening met een aanvraag bij Afgevallen, dan wordt de aanvraag Afgewezen, en bij Gefund wordt hij Goedgekeurd. De adviseur ziet die status in zijn portaal, er gaat geen mail uit.
             Een lening staat in de fase van de verste stap die is aangevinkt: Termsheet gaat voor Quote. Binnen een fase staat de eerste passeerdatum bovenaan.
             Alleen de bruto rente wordt ingevuld. De leningnemer betaalt daar {nl(ADMINISTRATIEKOSTEN_PCT_PER_MAAND)}% administratiekosten per maand bovenop,
             voor de investeerder gaat er {nl(BEHEERVERGOEDING_PCT_PER_MAAND)}% per maand af. Rechts op elke regel staan drie knoppen: het potlood opent de regel, het vinkje zet een lening die is gefund bij Gefund, het rondje met de streep zet een lening die niet doorgaat bij Afgevallen.
@@ -598,6 +622,45 @@ export function AdminLeningen() {
           </div>
         )
       )}
+
+      {afvallen && (() => {
+        const l = leningen.find((r) => r.id === afvallen.id)
+        if (!l) return null
+        return (
+          <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => setAfvallen(null)}>
+            <div role="dialog" aria-modal="true" aria-labelledby="lening-afvallen-title" className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+              <h3 id="lening-afvallen-title" className="font-serif text-xl text-[#1E3A5F] mb-2">Naar Afgevallen</h3>
+              <p className="text-sm font-sans text-gray-600 mb-4">{l.project} gaat van het overzicht naar de lijst Afgevallen.</p>
+              <form onSubmit={(e) => { e.preventDefault(); bevestigAfvallen() }}>
+                <Field label="Reden" hint="Niet verplicht. De reden staat bij de lening in de lijst Afgevallen.">
+                  <textarea
+                    autoFocus
+                    value={afvallen.reden}
+                    onChange={(e) => setAfvallen({ id: afvallen.id, reden: e.target.value })}
+                    maxLength={AFGEVALLEN_REDEN_MAX}
+                    rows={3}
+                    placeholder="Bijvoorbeeld: klant heeft zich teruggetrokken"
+                    className={INPUT}
+                  />
+                </Field>
+                {l.aanvraagId && (
+                  <p data-afvallen-aanvraag className="text-[12px] font-sans text-gray-500 mt-3">
+                    De aanvraag van deze lening krijgt de status Afgewezen. De adviseur ziet die status in zijn portaal, de reden niet. Er gaat geen mail uit.
+                  </p>
+                )}
+                <div className="flex justify-end gap-2 mt-6">
+                  <button type="button" onClick={() => setAfvallen(null)} className="px-4 py-2 text-[13px] font-medium font-sans rounded-full border border-gray-200 text-gray-600 hover:border-gray-400">
+                    Annuleren
+                  </button>
+                  <button type="submit" className="px-5 py-2 text-[13px] font-medium font-sans rounded-full bg-[#1E3A5F] text-white hover:bg-[#16304f] transition-colors">
+                    Zet bij Afgevallen
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )
+      })()}
 
       {confirmDelete && (() => {
         const l = leningen.find((r) => r.id === confirmDelete)

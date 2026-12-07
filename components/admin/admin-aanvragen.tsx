@@ -8,9 +8,10 @@ import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type 
 import QuoteDialog, { fmtSavedAt, shortUser } from "./quote-dialog"
 import { quoteSummaryLine, type SavedQuote, type SavedQuoteInput } from "@/lib/generators/quote-generator"
 import { actueleCondities, fmtBedrag, fmtPct, type TermsheetStand } from "@/lib/leningen"
-import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Landmark, Ban, MapPin, FileText } from "lucide-react"
+import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Landmark, Ban, FileText } from "lucide-react"
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
+import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
 
 interface Aanvraag {
   id: string
@@ -207,6 +208,10 @@ export function AdminAanvragen() {
   const [aanvragen, setAanvragen] = useState<Aanvraag[]>([])
   const [orgMap, setOrgMap] = useState<Record<string, string>>({})
   const [partnerFilter, setPartnerFilter] = useState<string>("")
+  // The same three lists as on the dashboard (Olivier, 2026-12-07): the
+  // aanvragen that are being worked on, the ones whose loan is funded and the
+  // ones that fell away.
+  const [lijst, setLijst] = useState<"actief" | "gefund" | "afgevallen">("actief")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -240,19 +245,24 @@ export function AdminAanvragen() {
   // Aanvragen that have a row on the dashboard of Beheer (lib/leningen.ts), and
   // whether that row is on the overview or in its archive.
   const [opOverzicht, setOpOverzicht] = useState<Record<string, "actief" | "gefund" | "afgevallen">>({})
-  const [addingLening, setAddingLening] = useState<string | null>(null)
+  // Why a colleague put the loan of an aanvraag under Afgevallen, when one was given.
+  const [afgevallenReden, setAfgevallenReden] = useState<Record<string, string>>({})
   // The aanvraag whose rejection dialog is open (components/admin/afwijzen-dialog.tsx).
   const [afwijzen, setAfwijzen] = useState<Aanvraag | null>(null)
-  // The aanvraag whose onderpand is being looked up at the Kadaster (components/admin/kadaster-dialog.tsx).
-  const [kadaster, setKadaster] = useState<Aanvraag | null>(null)
+  // The aanvraag whose onderpand is being looked up at the Kadaster (components/admin/kadaster-dialog.tsx),
+  // and the paid products that were ticked for it under "Checks uitvoeren".
+  const [kadaster, setKadaster] = useState<{ aanvraag: Aanvraag; klaarzetten: KikProduct[] } | null>(null)
+  const [kadasterKeuze, setKadasterKeuze] = useState<Set<KikProduct>>(new Set())
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Aanvragen for which a "somebody works on this" signal is under way (see touch).
   const touching = useRef<Set<string>>(new Set())
 
-  useEffect(() => { loadAanvragen(); loadOrgs(); loadStaff(); loadLeningen() }, [])
+  // The loans are read after the aanvragen: reading the aanvragen gives an
+  // aanvraag that has no row on the overview its row (lib/lening-sync.ts).
+  useEffect(() => { loadAanvragen().then(loadLeningen); loadOrgs(); loadStaff() }, [])
 
-  // Only decides which label the button "Zet op leningenoverzicht" gets. When
-  // this fails the aanvragen work as always; the server refuses a second row.
+  // Which list an aanvraag is in and what its card says about the loan. When
+  // this fails the aanvragen work as always.
   async function loadLeningen() {
     try {
       const token = await getToken()
@@ -265,35 +275,12 @@ export function AdminAanvragen() {
         if (l.status === "actief" || !map[l.aanvraagId]) map[l.aanvraagId] = l.status !== "archief" ? "actief" : l.lijst === "afgevallen" ? "afgevallen" : "gefund"
       }
       setOpOverzicht(map)
-    } catch {}
-  }
-
-  // Puts the aanvraag on the overview of loans (the dashboard of Beheer). The server fills the row from the
-  // saved quote-mail or from the aanvraag, and changes nothing on the aanvraag.
-  async function addToLeningen(a: Aanvraag) {
-    if (addingLening) return
-    setAddingLening(a.id)
-    try {
-      const token = await getToken()
-      const res = await fetch("/api/admin/leningen", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ aanvraagId: a.id }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok) {
-        setOpOverzicht(prev => ({ ...prev, [a.id]: "actief" }))
-      } else if (res.status === 409) {
-        // It was there already, put there in another window or by a colleague.
-        await loadLeningen()
-      } else {
-        setScanErrorModal({ title: "Niet op het leningenoverzicht gezet", message: typeof data.error === "string" ? data.error : "Er ging iets mis. Probeer het opnieuw." })
+      const redenen: Record<string, string> = {}
+      for (const l of (Array.isArray(data.leningen) ? data.leningen : [])) {
+        if (typeof l?.aanvraagId === "string" && l.aanvraagId && l.lijst === "afgevallen" && typeof l.afgevallenReden === "string" && l.afgevallenReden) redenen[l.aanvraagId] = l.afgevallenReden
       }
-    } catch {
-      setScanErrorModal({ title: "Niet op het leningenoverzicht gezet", message: "Er ging iets mis. Probeer het opnieuw." })
-    } finally {
-      setAddingLening(null)
-    }
+      setAfgevallenReden(redenen)
+    } catch {}
   }
 
   // The colleagues an aanvraag can be assigned to: everybody with an account
@@ -408,6 +395,9 @@ export function AdminAanvragen() {
       })
       if (res.ok) {
         setAanvragen(prev => prev.map(a => a.id === id ? { ...a, status } : a))
+        // A status can move the row of the aanvraag on the dashboard (rejected:
+        // to Afgevallen, no longer rejected: back), and with it the list here.
+        loadLeningen()
       }
     } finally {
       setStatusUpdating(null)
@@ -751,7 +741,16 @@ export function AdminAanvragen() {
 
   const orgIds = Object.keys(orgMap)
   const q = search.trim().toLowerCase()
+  // Where an aanvraag stands: a rejected one under Afgevallen, otherwise where
+  // its row on the dashboard stands, and on the overview without a row. The
+  // server keeps the two in step (lib/lening-sync.ts): a row under Afgevallen
+  // is a rejected aanvraag, a row under Gefund an approved one.
+  const lijstVan = (a: Aanvraag): "actief" | "gefund" | "afgevallen" =>
+    a.status === "afgewezen" || opOverzicht[a.id] === "afgevallen" ? "afgevallen" : opOverzicht[a.id] === "gefund" ? "gefund" : "actief"
+  const perLijst = { actief: 0, gefund: 0, afgevallen: 0 }
+  for (const a of aanvragen) perLijst[lijstVan(a)] += 1
   const filteredAanvragen = aanvragen.filter((a) => {
+    if (lijstVan(a) !== lijst) return false
     if (partnerFilter) {
       const keep = partnerFilter === "__none__" ? !a.partnerOrgId : a.partnerOrgId === partnerFilter
       if (!keep) return false
@@ -772,6 +771,21 @@ export function AdminAanvragen() {
 
   return (
     <div className="space-y-3">
+      {/* The three lists, as on the dashboard */}
+      <div className="flex flex-wrap items-center gap-2 pb-1" data-lijsten>
+        {([["actief", "Overzicht"], ["gefund", "Gefund"], ["afgevallen", "Afgevallen"]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setLijst(id)}
+            aria-pressed={lijst === id}
+            className={`px-4 py-2 rounded-full text-[13px] font-medium font-sans transition-colors ${
+              lijst === id ? "bg-[#1E3A5F] text-white" : "bg-white border border-gray-200 text-gray-600 hover:border-[#1E3A5F]"
+            }`}
+          >
+            {label} <span className={lijst === id ? "text-white/70" : "text-gray-400"}>{perLijst[id]}</span>
+          </button>
+        ))}
+      </div>
       {/* Search + filter bar */}
       <div className="flex flex-wrap items-center gap-2 pb-1">
         <input
@@ -805,10 +819,15 @@ export function AdminAanvragen() {
             Wis filters
           </button>
         )}
-        <span className="text-[11px] text-gray-400 font-sans ml-auto">{filteredAanvragen.length} van {aanvragen.length}</span>
+        <span className="text-[11px] text-gray-400 font-sans ml-auto">{filteredAanvragen.length} van {perLijst[lijst]}</span>
       </div>
       {filteredAanvragen.length === 0 && (
-        <p className="text-gray-400 font-sans text-sm py-8">Geen aanvragen voor deze selectie.</p>
+        <p className="text-gray-400 font-sans text-sm py-8">
+          {hasFilters ? "Geen aanvragen voor deze selectie."
+            : lijst === "gefund" ? "Nog geen aanvragen. Een aanvraag komt hier als de lening op het dashboard bij Gefund is gezet."
+            : lijst === "afgevallen" ? "Nog geen aanvragen. Een aanvraag komt hier als hij is afgewezen of als de lening op het dashboard bij Afgevallen is gezet."
+            : "Geen aanvragen in behandeling."}
+        </p>
       )}
       {filteredAanvragen.map((a) => {
         const status = STATUS_LABELS[a.status] ?? { label: a.status, color: "#374151", bg: "#F3F4F6" }
@@ -841,6 +860,11 @@ export function AdminAanvragen() {
                   <span className="inline-flex items-center gap-1 mt-1 ml-1 px-2 py-0.5 rounded-full text-[11px] font-medium font-sans bg-emerald-50 text-emerald-700">
                     Behandelaar: {a.assignedTo.split("@")[0]}
                   </span>
+                )}
+                {afgevallenReden[a.id] && (
+                  <p data-afgevallen-reden className="text-xs text-gray-500 font-sans mt-1.5">
+                    Afgevallen: <span className="font-medium text-gray-700">{afgevallenReden[a.id]}</span>
+                  </p>
                 )}
                 {indiener(a) && (
                   <p data-indiener className="text-xs text-gray-500 font-sans mt-1.5" title={a.userName && a.userEmail ? a.userEmail : undefined}>
@@ -1099,16 +1123,16 @@ export function AdminAanvragen() {
                     </a>
                   )}
 
-                  {/* Show "Checks uitvoeren" if at least one check can be (re)started */}
-                  {a.driveFolderId && (
-                    <button
-                      onClick={() => { touch(a); setChecksModal(a.id); setSelectedChecks(new Set()); setScanEditor({ aanvraagId: a.id, subjects: deriveEditableSubjects(a) }) }}
-                      className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#F75D20] text-white hover:bg-[#e04d15] transition-colors inline-flex items-center gap-1.5"
-                    >
-                      <PlayCircle size={13} />
-                      Checks uitvoeren
-                    </button>
-                  )}
+                  {/* "Checks uitvoeren": always there, because the Kadaster can be asked for every aanvraag.
+                      Extracting and the achtergrondcheck need the dossier folder (see the window). */}
+                  <button
+                    data-checks-knop
+                    onClick={() => { touch(a); setChecksModal(a.id); setSelectedChecks(new Set()); setKadasterKeuze(new Set()); setScanEditor({ aanvraagId: a.id, subjects: deriveEditableSubjects(a) }) }}
+                    className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#F75D20] text-white hover:bg-[#e04d15] transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <PlayCircle size={13} />
+                    Checks uitvoeren
+                  </button>
                 </>
               )}
 
@@ -1135,7 +1159,7 @@ export function AdminAanvragen() {
               </button>
 
               {/* The overview of loans that are being prepared, on the dashboard of Beheer */}
-              {opOverzicht[a.id] ? (
+              {opOverzicht[a.id] && (
                 <a
                   href="/admin"
                   className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1.5"
@@ -1143,15 +1167,6 @@ export function AdminAanvragen() {
                   <Landmark size={12} />
                   {opOverzicht[a.id] === "gefund" ? "Lening gefund" : opOverzicht[a.id] === "afgevallen" ? "Lening afgevallen" : "Op leningenoverzicht"}
                 </a>
-              ) : (
-                <button
-                  onClick={() => { touch(a); addToLeningen(a) }}
-                  disabled={addingLening === a.id}
-                  className="px-4 py-1.5 text-xs font-medium font-sans rounded-full border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
-                >
-                  <Landmark size={12} />
-                  {addingLening === a.id ? "Bezig..." : "Zet op leningenoverzicht"}
-                </button>
               )}
 
               {/* Internal note (admin-only) */}
@@ -1185,15 +1200,6 @@ export function AdminAanvragen() {
                 </a>
               )}
 
-              {/* What the Kadaster knows about the onderpand: address, kadastrale aanduiding, building */}
-              <button
-                onClick={() => { touch(a); setKadaster(a) }}
-                className="px-4 py-1.5 text-xs font-medium font-sans rounded-full border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors inline-flex items-center gap-1.5"
-              >
-                <MapPin size={12} />
-                Kadaster
-              </button>
-
               {/* Reject with reasons; the adviser gets a mail from the colleague who clicks.
                   Not a touch(): the dialog sets the status itself, and only when it is confirmed. */}
               {a.status !== "afgewezen" && (
@@ -1220,7 +1226,7 @@ export function AdminAanvragen() {
       })}
 
       {kadaster && (
-        <KadasterDialog aanvraagId={kadaster.id} naam={kadaster.bedrijfsnaam || kadaster.naam} onClose={() => setKadaster(null)} />
+        <KadasterDialog aanvraagId={kadaster.aanvraag.id} naam={kadaster.aanvraag.bedrijfsnaam || kadaster.aanvraag.naam} klaarzetten={kadaster.klaarzetten} onClose={() => setKadaster(null)} />
       )}
 
       {afwijzen && (
@@ -1228,7 +1234,7 @@ export function AdminAanvragen() {
           aanvraagId={afwijzen.id}
           naam={afwijzen.bedrijfsnaam || afwijzen.naam}
           onClose={() => setAfwijzen(null)}
-          onRejected={(status) => setAanvragen(prev => prev.map(x => x.id === afwijzen.id ? { ...x, status } : x))}
+          onRejected={(status) => { setAanvragen(prev => prev.map(x => x.id === afwijzen.id ? { ...x, status } : x)); loadLeningen() }}
         />
       )}
 
@@ -1305,7 +1311,17 @@ export function AdminAanvragen() {
         const ca = aanvragen.find(a => a.id === checksModal)
         if (!ca) return null
         const analysisRunnable = !!(ca.driveFolderId && ca.analysisStatus !== "analyzing")
-        const scanRunnable = ca.reputationScanStatus !== "scanning"
+        // Without a dossier folder this window could not be opened before the Kadaster moved in here:
+        // the achtergrondcheck keeps that condition.
+        const scanRunnable = !!ca.driveFolderId && ca.reputationScanStatus !== "scanning"
+        const toggleKadaster = (product: KikProduct) => {
+          setKadasterKeuze(prev => {
+            const next = new Set(prev)
+            if (next.has(product)) next.delete(product)
+            else next.add(product)
+            return next
+          })
+        }
         const toggleCheck = (key: string) => {
           setSelectedChecks(prev => {
             const next = new Set(prev)
@@ -1317,6 +1333,9 @@ export function AdminAanvragen() {
         const runSelected = () => {
           if (selectedChecks.has("analysis")) triggerAnalysis(checksModal)
           if (selectedChecks.has("scan")) retryScan(checksModal, scanEditor ? composeSubjects(scanEditor.subjects) : undefined)
+          // The Kadaster answers in its own window. A paid product that was ticked is not ordered here:
+          // the window asks for it per parcel, with the price, and each order takes its own click.
+          if (selectedChecks.has("kadaster")) setKadaster({ aanvraag: ca, klaarzetten: KIK_PRODUCT_VOLGORDE.filter(p => kadasterKeuze.has(p)) })
           setChecksModal(null)
           setSelectedChecks(new Set())
           setScanEditor(null)
@@ -1366,6 +1385,43 @@ export function AdminAanvragen() {
                     {renderSubjectEditor()}
                   </div>
                 )}
+                <div data-check="kadaster" className={`rounded-lg border p-3 transition-colors ${selectedChecks.has("kadaster") ? "border-[#1E3A5F] bg-[#1E3A5F]/5" : "border-gray-200"}`}>
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedChecks.has("kadaster")}
+                      onChange={() => toggleCheck("kadaster")}
+                      className="mt-0.5 accent-[#1E3A5F]"
+                    />
+                    <div>
+                      <p className="text-sm font-medium font-sans text-gray-900">Kadaster</p>
+                      <p className="text-xs text-gray-400 font-sans mt-0.5">Het adres, de kadastrale aanduiding en het pand van het onderpand. Dit is gratis.</p>
+                    </div>
+                  </label>
+                  {selectedChecks.has("kadaster") && (
+                    <div className="mt-3 ml-7 pt-3 border-t border-[#1E3A5F]/15" data-kadaster-producten>
+                      <p className="text-xs font-medium font-sans text-gray-700 mb-2">Ook opvragen, tegen betaling aan het Kadaster</p>
+                      <div className="space-y-2">
+                        {KIK_PRODUCT_VOLGORDE.map(product => (
+                          <label key={product} className="flex items-start gap-2.5 cursor-pointer" data-kadaster-product={product}>
+                            <input
+                              type="checkbox"
+                              checked={kadasterKeuze.has(product)}
+                              onChange={() => toggleKadaster(product)}
+                              className="mt-0.5 accent-[#1E3A5F]"
+                            />
+                            <span className="text-xs font-sans text-gray-600">
+                              <span className="font-medium text-gray-900">{KIK_PRODUCTEN[product].naam}</span>
+                              {`, € ${KIK_PRODUCTEN[product].prijs} per perceel. `}
+                              {KIK_PRODUCTEN[product].uitleg}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                      <p className="text-xs text-gray-400 font-sans mt-2.5">Met aanvinken bestelt u nog niets. In het venster van het Kadaster bevestigt u elke bestelling apart, met de prijs erbij.</p>
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex justify-end gap-2 mt-5">
                 <button

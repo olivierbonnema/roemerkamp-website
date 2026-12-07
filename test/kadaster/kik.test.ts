@@ -432,6 +432,23 @@ async function main() {
   r = await order("A1", "tok-admin", { ...HYP, opnieuw: true })
   ok("and a login for the test environment does not order in the real one", r.status === 409 && kadaster().length === m + 1)
 
+  /* ---------- the kadastrale kaart (2026-12-07) ---------- */
+  await login("tok-admin")
+  const voorKaart = kadaster().length
+  const mapVoorKaart = fakeDrive.filesIn(folder.id).length
+  r = await order("A1", "tok-admin", { ...HYP, product: "kadastralekaart" })
+  j = await r.json()
+  const kaart = new URL(kadaster()[voorKaart]?.url ?? "https://x.test")
+  ok("the kadastrale kaart is ordered for the same object, at its own address", r.status === 200 && kadaster().length === voorKaart + 1 && decodeURIComponent(kaart.pathname).endsWith("/kik-inzage/v6/kadastralekaart/kadastraleaanduiding/Amsterdam/F/6417"))
+  ok("its request has a klantreferentie and no formaat, as the specification says", !kaart.searchParams.has("formaat") && (kaart.searchParams.get("klantreferentie") || "").length >= 3)
+  ok("the kaart goes into the dossier under its own name", fakeDrive.filesIn(folder.id).length === mapVoorKaart + 1 && j.product.product === "kadastralekaart" && j.product.bewaard === true && !!fakeDb.read("aanvragen/A1/kadaster_producten", "kadastralekaart-amsterdam-F-6417"))
+  r = await order("A1", "tok-admin", { ...HYP, product: "kadastralekaart" })
+  ok("a kaart that is there is not ordered again", r.status === 409 && kadaster().length === voorKaart + 1)
+  r = await order("A1", "tok-admin", { ...HYP, product: "kadastralekaart", bevestigd: false })
+  ok("and never without the confirmation", r.status !== 200 && kadaster().length === voorKaart + 1)
+  r = await order("A1", "tok-admin", { ...HYP, product: "objectlijstpersoon" })
+  ok("a product the portal does not offer is refused before the Kadaster is asked", r.status === 400 && kadaster().length === voorKaart + 1)
+
   /* ---------- nothing leaked, nothing else touched ---------- */
   ok("no answer of the Kadaster routes and no log line ever held a token or the secret", !geheimen(JSON.stringify(activity)))
   ok("the secret only ever went to the token address of the Kadaster, in the body", calls.every((c) => (c.url.startsWith("https://authorization.kadaster.nl/auth/oauth/v2/token") ? !c.url.includes(SECRET) : !geheimen(c.body) && !c.url.includes(SECRET))))

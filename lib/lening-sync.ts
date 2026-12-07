@@ -18,14 +18,30 @@
 //                                comes back when the status is changed again
 //   the aanvraag is removed   -> the row goes to the list "Afgevallen" (admin/aanvragen/[id])
 //
-// The other way round nothing happens: a change on the overview never touches
-// an aanvraag. A field that is typed on the overview stays until the next
-// quote-mail or termsheet is saved; the last change wins.
+// The other way round, since 2026-12-07 (Olivier: "zorg dat de statussen van de
+// aanvragen gelinkt worden door het hele portaal. Als we nu de status in het
+// dashboard aanpassen komt deze niet door in de 'aanvragen' tab"; asked whether
+// the adviser must see it too: yes):
+//   a row is put under Afgevallen   -> the aanvraag gets the status "afgewezen"
+//   a row is put under Gefund       -> the aanvraag gets the status "goedgekeurd"
+//   a row comes back from Afgevallen-> an aanvraag that is "afgewezen" goes to
+//                                      "in_behandeling"                (admin/leningen/[id])
+// No mail goes out for any of these, as for a status chosen in the list of
+// aanvragen. So one thing holds everywhere: a row stands under Afgevallen
+// exactly when its aanvraag is "afgewezen".
 //
-// A row is only made by itself for a NEW aanvraag. An aanvraag from before this
-// existed gets its row with the button on its card, or by choosing the aanvraag
-// on a row that was typed by hand (the pencil), so a loan that already stands
-// on the overview does not appear twice.
+// The terms of an aanvraag are never changed from the overview. A field that is
+// typed on the overview stays until the next quote-mail or termsheet is saved;
+// the last change wins.
+//
+// Every aanvraag has a row (Olivier, 2026-12-07: "Haal de knop 'zet op
+// leningoverzicht' weg. Alle aanvragen die binnen komen in het portaal moeten
+// zichtbaar zijn"). A new aanvraag gets it when it is submitted. An aanvraag
+// that has none, because it is older than this or because that step failed,
+// gets it the next time a colleague opens Beheer > Aanvragen
+// (`rijenVoorAanvragen`). That happens once per aanvraag: the aanvraag keeps a
+// mark (`leningRij`), so a row a colleague removes or links elsewhere does not
+// come back by itself.
 //
 // Nothing here may ever break the action it follows: the aanvraag is saved, the
 // quote is saved, the status is changed. Every function catches its own errors.
@@ -35,7 +51,7 @@ import { adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { leningenGewijzigd } from "@/lib/leningen-stand"
 import {
-  LENINGEN_COLLECTION, leningFromAanvraag, leningVeldenUitQuote, leningVeldenUitTermsheet, waardeUitQuote,
+  LENINGEN_COLLECTION, lijstVan, leningFromAanvraag, leningVeldenUitQuote, leningVeldenUitTermsheet, waardeUitQuote,
   type LeningPatch, type TermsheetStand,
 } from "@/lib/leningen"
 
@@ -98,8 +114,8 @@ async function log(action: "lening_created" | "lening_updated" | "lening_archive
 }
 
 /**
- * A row for an aanvraag, made by the server. Used for a new aanvraag and by the
- * button "Zet op leningenoverzicht". Returns the id of the new row. Throws when
+ * A row for an aanvraag, made by the server. Used for a new aanvraag and for
+ * an aanvraag that has no row yet (`rijenVoorAanvragen`). Returns the id of the new row. Throws when
  * the write fails: the caller decides what that means.
  */
 export async function maakRijVoorAanvraag(aanvraagId: string, aanvraag: Data, door: string): Promise<{ id: string; project: string }> {
@@ -136,6 +152,48 @@ export async function koppelVelden(aanvraag: Data, rij: Data): Promise<Data> {
   if (uit.quote && rij.quote !== true) out.quote = true
   if (uit.termsheet && rij.termsheet !== true) out.termsheet = true
   return out
+}
+
+// The mark on an aanvraag that says its row was looked after once.
+export const RIJ_GEMAAKT = "leningRij"
+
+/**
+ * Gives every aanvraag that was never looked after a row on the overview, in
+ * the phase its saved quote-mail or termsheet says, and under Afgevallen when
+ * it is rejected. Called with the aanvragen the list of Beheer has just read,
+ * so it reads nothing extra once every aanvraag carries the mark. An aanvraag
+ * is claimed in a transaction first: two colleagues opening the list at the
+ * same moment give one row, not two. Never throws.
+ */
+export function rijenVoorAanvragen(aanvragen: { id: string; data: Data }[], wie: Wie): Promise<void> {
+  return veilig("rijen voor aanvragen zonder regel", async () => {
+    const zonder = aanvragen.filter((a) => a.data[RIJ_GEMAAKT] !== true)
+    if (zonder.length === 0) return
+    const gekoppeld = new Set(
+      (await adminDb.collection(LENINGEN_COLLECTION).get()).docs.map((d) => tekst(d.data()?.aanvraagId)).filter(Boolean),
+    )
+    for (const a of zonder) {
+      await veilig("rij voor een aanvraag zonder regel", async () => {
+        const ref = adminDb.collection("aanvragen").doc(a.id)
+        const mijn = await adminDb.runTransaction(async (tx) => {
+          const snap = await tx.get(ref)
+          if (!snap.exists || snap.data()?.[RIJ_GEMAAKT] === true) return false
+          tx.update(ref, { [RIJ_GEMAAKT]: true })
+          return true
+        })
+        if (!mijn || gekoppeld.has(a.id)) return
+        try {
+          const { id, project } = await maakRijVoorAanvraag(a.id, a.data, AUTOMATISCH)
+          await log("lening_created", wie, id, { project, aanvraagId: a.id })
+        } catch (err) {
+          // Not made: the next time the list is opened it is tried again.
+          await ref.update({ [RIJ_GEMAAKT]: FieldValue.delete() }).catch(() => {})
+          throw err
+        }
+        if (tekst(a.data.status) === "afgewezen") await leningNaStatus(a.id, "afgewezen", wie)
+      })
+    }
+  })
 }
 
 /** A new aanvraag came in: it gets a row under "Recent ontvangen". */
@@ -226,8 +284,9 @@ export function leningNaTermsheetWeg(aanvraagId: string, docId: string, wie: Wie
 
 /**
  * The status of an aanvraag changed, by hand, by itself or by a rejection.
- * A rejected aanvraag leaves the overview; when its status is changed again
- * the row comes back, unless a colleague moved it in the meantime.
+ * A rejected aanvraag puts its row under Afgevallen, wherever the row stood.
+ * When its status is changed again, a row under Afgevallen comes back to the
+ * overview. A row under Gefund stays there for every status but "afgewezen".
  */
 export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Promise<void> {
   return veilig("status naar het overzicht", async () => {
@@ -236,20 +295,22 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
     for (const rij of rijen) {
       const nu = rij.data() || {}
       const actief = nu.status !== "archief"
+      const afgevallen = !actief && lijstVan(nu) === "afgevallen"
       const update: Data = {}
       if (nu.aanvraagStatus !== status) update.aanvraagStatus = status
       let verplaatst: "lening_archived" | "lening_restored" | null = null
-      if (status === "afgewezen" && actief) {
+      if (status === "afgewezen" && !afgevallen) {
         update.status = "archief"
         update.lijst = "afgevallen"
-        update.archivedAt = FieldValue.serverTimestamp()
+        if (actief) update.archivedAt = FieldValue.serverTimestamp()
         update.archiefReden = ARCHIEF_AFGEWEZEN
         verplaatst = "lening_archived"
-      } else if (status !== "afgewezen" && !actief && nu.archiefReden === ARCHIEF_AFGEWEZEN) {
+      } else if (status !== "afgewezen" && afgevallen) {
         update.status = "actief"
         update.archivedAt = FieldValue.delete()
-        update.archiefReden = FieldValue.delete()
+        if (nu.archiefReden !== undefined) update.archiefReden = FieldValue.delete()
         if (nu.lijst !== undefined) update.lijst = FieldValue.delete()
+        if (nu.afgevallenReden !== undefined) update.afgevallenReden = FieldValue.delete()
         verplaatst = "lening_restored"
       }
       if (Object.keys(update).length === 0) continue
@@ -259,6 +320,38 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
     }
     if (geschreven) await leningenGewijzigd()
   })
+}
+
+/**
+ * The status an aanvraag gets when its row is moved on the dashboard, or null
+ * when the move says nothing about it. `huidig` is the status it has now.
+ */
+export function statusNaVerplaatsen(naar: "actief" | "gefund" | "afgevallen", huidig: string): string | null {
+  if (naar === "afgevallen") return huidig === "afgewezen" ? null : "afgewezen"
+  if (naar === "gefund") return huidig === "goedgekeurd" ? null : "goedgekeurd"
+  return huidig === "afgewezen" ? "in_behandeling" : null
+}
+
+/**
+ * A row was moved on the dashboard: its aanvraag follows. Returns the status
+ * the aanvraag now has, for the row to keep, or null when there is no aanvraag
+ * or nothing could be read. No mail goes out. Never throws.
+ */
+export async function aanvraagNaVerplaatsen(aanvraagId: string, naar: "actief" | "gefund" | "afgevallen", wie: Wie): Promise<string | null> {
+  try {
+    const ref = adminDb.collection("aanvragen").doc(aanvraagId)
+    const snap = await ref.get()
+    if (!snap.exists) return null
+    const huidig = tekst(snap.data()?.status) || "ingediend"
+    const nieuw = statusNaVerplaatsen(naar, huidig)
+    if (nieuw === null) return huidig
+    await ref.update({ status: nieuw })
+    await logActivity({ action: "status_changed", userId: wie.uid, userEmail: wie.email, targetId: aanvraagId, targetType: "aanvraag", details: { status: nieuw, how: "leningenoverzicht" } })
+    return nieuw
+  } catch (err) {
+    console.error("[lening-koppeling] status van de aanvraag bijwerken mislukt:", err)
+    return null
+  }
 }
 
 /** The aanvraag was removed in Beheer: its row leaves the overview. */

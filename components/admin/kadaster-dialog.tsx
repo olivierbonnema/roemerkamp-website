@@ -4,12 +4,16 @@ import { useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import type { BagResultaat, KadasterAdres, KadasterPerceel } from "@/lib/kadaster"
 import { KadasterProducten } from "@/components/admin/kadaster-producten"
+import type { KikProduct } from "@/lib/kik-producten"
 
 // Beheer > Aanvragen: what the Kadaster knows about an onderpand. The address
 // as registered, the kadastrale aanduiding and the building: read only, free.
 // Route: /api/admin/aanvragen/[id]/kadaster. How it works: lib/kadaster.ts.
-// The owner and the mortgages are paid products, ordered from the block
-// "Eigendom en hypotheken" (components/admin/kadaster-producten.tsx).
+// The owner, the mortgages and the kadastrale kaart are paid products, ordered
+// from the block "Eigendom, hypotheken en kaart"
+// (components/admin/kadaster-producten.tsx). The window is opened from "Checks
+// uitvoeren" on the card of an aanvraag; `klaarzetten` are the paid products
+// that were ticked there.
 
 interface Antwoord {
   objecten: string[]
@@ -50,7 +54,7 @@ function Blok({ titel, children }: { titel: string; children: React.ReactNode })
   )
 }
 
-export function KadasterDialog({ aanvraagId, naam, onClose }: { aanvraagId: string; naam: string; onClose: () => void }) {
+export function KadasterDialog({ aanvraagId, naam, klaarzetten, onClose }: { aanvraagId: string; naam: string; klaarzetten?: KikProduct[]; onClose: () => void }) {
   const [object, setObject] = useState(0)
   // "" = the best match; otherwise the address the colleague picked.
   const [gekozen, setGekozen] = useState("")
@@ -155,7 +159,7 @@ export function KadasterDialog({ aanvraagId, naam, onClose }: { aanvraagId: stri
                 )}
               </Blok>
 
-              <KadasterProducten aanvraagId={aanvraagId} object={object} adresId={adres.nummeraanduidingId} percelen={data.percelen} />
+              <KadasterProducten aanvraagId={aanvraagId} object={object} adresId={adres.nummeraanduidingId} percelen={data.percelen} klaarzetten={klaarzetten} />
 
               <Blok titel="Pand">
                 {!bag || !bag.ok ? (

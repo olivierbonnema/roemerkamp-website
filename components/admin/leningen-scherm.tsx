@@ -138,7 +138,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, f
   /** The loans of the overview (not the archive), already in order. */
   leningen: Lening[]
   perFase: Record<LeningFase, { aantal: number; hoofdsom: number }>
-  totals: { aantal: number; hoofdsom: number; gefund: number; nogTeFunden: number; nogTeFundenAantal: number }
+  totals: { aantal: number; hoofdsom: number; gefund: number; gefundAantal: number; nogTeFunden: number; nogTeFundenAantal: number }
   today: string
   bijgewerkt: Date | null
   /** What went wrong with the last tick, "" when nothing did. */
@@ -225,7 +225,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, f
               <Totaal label="Uitstaande quotes" value={fmtBedragKort(perFase.quote.hoofdsom)} sub={leningenTekst(perFase.quote.aantal)} fase="quote" />
               <Totaal label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
               <Totaal label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
-              <Totaal label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(leningen.filter((l) => l.gefund).length)} />
+              <Totaal label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(totals.gefundAantal)} />
               <Totaal label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
             </div>
 

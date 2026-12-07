@@ -13,8 +13,9 @@
 //   3. An aanvraag itself is never changed by any of this, except for what is
 //      kept of its last termsheet (`termsheet`) and the name of its submitter.
 //      An adviser never sees either of those.
-//   4. An aanvraag from before this existed gets no row by itself; it gets one
-//      with the button, or by linking a row that was typed by hand.
+//   4. An aanvraag that has no row gets one the first time the list of
+//      aanvragen in Beheer is read, once. A row that was typed by hand can
+//      still be linked to an aanvraag.
 //   5. A problem with the row never fails the action it follows.
 // Fictitious names and amounts only.
 import "../concepten/harness/setup"
@@ -281,18 +282,64 @@ async function main() {
   ok("the status is changed again: the row is back on the overview", row.status === "actief" && !("lijst" in row) && !("archiefReden" in row) && !("archivedAt" in row) && row.aanvraagStatus === "in_behandeling")
   ok("logged as back", logged("lening_restored").length === 1)
 
-  // A colleague moves the row by hand: the server leaves it where it was put.
-  await leningPatch(row.id, { status: "archief" })
-  await aanvraagPatch(B, { status: "afgewezen" })
-  await aanvraagPatch(B, { status: "goedgekeurd" })
-  ok("a row a colleague put under Gefund stays there when the status changes", rijVan(B).status === "archief" && rijVan(B).lijst === "gefund" && rijVan(B).aanvraagStatus === "goedgekeurd")
+  /* ---------- the other way: moving a row on the dashboard ---------- */
+  // Where a row stands and the status of its aanvraag say the same thing,
+  // whichever of the two a colleague changes (Olivier, 2026-12-07).
+  const statusLogs = () => logged("status_changed").filter((a) => a.details.how === "leningenoverzicht")
+  activity.length = 0
+  const mailsVoor = mails.length
+  r = await leningPatch(row.id, { status: "archief", lijst: "afgevallen" })
+  ok("a row is put under Afgevallen on the dashboard: the aanvraag is Afgewezen", r.status === 200 && rijVan(B).lijst === "afgevallen" && aanvraag(B)?.status === "afgewezen" && rijVan(B).aanvraagStatus === "afgewezen")
+  ok("logged on the aanvraag as a change that came from the overview", statusLogs().length === 1 && statusLogs()[0].details.status === "afgewezen" && statusLogs()[0].targetId === B)
+  ok("no mail goes out for it", mails.length === mailsVoor)
+  r = await listForAdviser(req("GET", "/api/aanvragen", ADVISER))
+  ok("the adviser sees the new status in his own list", ((await r.json()).aanvragen as Row[]).find((x) => x.id === B)?.status === "afgewezen")
+  r = await leningPatch(row.id, { status: "archief", lijst: "afgevallen" })
+  ok("the same move again changes and logs nothing more", r.status === 200 && statusLogs().length === 1)
+
+  r = await leningPatch(row.id, { status: "actief" })
+  ok("the row comes back to the overview: the aanvraag is In behandeling again", r.status === 200 && rijVan(B).status === "actief" && aanvraag(B)?.status === "in_behandeling" && rijVan(B).aanvraagStatus === "in_behandeling")
+
+  r = await leningPatch(row.id, { status: "archief", lijst: "gefund" })
+  ok("a row is put under Gefund: the aanvraag is Goedgekeurd", r.status === 200 && rijVan(B).lijst === "gefund" && aanvraag(B)?.status === "goedgekeurd" && rijVan(B).aanvraagStatus === "goedgekeurd")
+  r = await leningPatch(row.id, { status: "archief", lijst: "afgevallen" })
+  ok("from Gefund to Afgevallen: Afgewezen", aanvraag(B)?.status === "afgewezen" && rijVan(B).aanvraagStatus === "afgewezen")
+  r = await leningPatch(row.id, { status: "archief", lijst: "gefund" })
+  ok("from Afgevallen to Gefund: Goedgekeurd", aanvraag(B)?.status === "goedgekeurd")
+  r = await leningPatch(row.id, { status: "actief" })
+  ok("back from Gefund to the overview: the aanvraag stays Goedgekeurd", rijVan(B).status === "actief" && aanvraag(B)?.status === "goedgekeurd")
+  r = await leningPatch(row.id, { opmerking: "Gebeld" })
+  ok("a change that moves nothing leaves the status alone", aanvraag(B)?.status === "goedgekeurd")
+  ok("nothing of the aanvraag but its status was touched", aanvraag(B)?.leningBedrag === "450000" && aanvraag(B)?.naam === "Jan Voorbeeld")
+
+  // And the status in the list of aanvragen moves the row, wherever it stands.
+  await leningPatch(row.id, { status: "archief", lijst: "gefund" })
+  r = await aanvraagPatch(B, { status: "afgewezen" })
+  ok("an aanvraag whose row is under Gefund is rejected: the row goes to Afgevallen", rijVan(B).status === "archief" && rijVan(B).lijst === "afgevallen" && rijVan(B).archiefReden === "afgewezen")
+  r = await aanvraagPatch(B, { status: "in_behandeling" })
+  ok("its status is changed again: the row is back on the overview", rijVan(B).status === "actief" && !("lijst" in rijVan(B)))
+  await leningPatch(row.id, { status: "archief", lijst: "afgevallen" })
+  r = await aanvraagPatch(B, { status: "goedgekeurd" })
+  ok("a row a colleague put under Afgevallen comes back too when the status is changed", rijVan(B).status === "actief" && aanvraag(B)?.status === "goedgekeurd")
+  await leningPatch(row.id, { status: "archief", lijst: "gefund" })
+  r = await aanvraagPatch(B, { status: "aanvullend_nodig" })
+  ok("a row under Gefund stays there for every status but Afgewezen", rijVan(B).status === "archief" && rijVan(B).lijst === "gefund" && rijVan(B).aanvraagStatus === "aanvullend_nodig")
   await leningPatch(row.id, { status: "actief" })
-  await aanvraagPatch(B, { status: "afgewezen" })
-  ok("rejected again: to the archive", rijVan(B).status === "archief" && rijVan(B).archiefReden === "afgewezen")
+
+  // A problem with the aanvraag never fails the move of the row.
+  fakeDb.failures = { "update:aanvragen": 1 }
+  r = await leningPatch(row.id, { status: "archief", lijst: "afgevallen" })
+  ok("the aanvraag cannot be written: the row is moved all the same", r.status === 200 && rijVan(B).lijst === "afgevallen" && aanvraag(B)?.status === "aanvullend_nodig")
+  fakeDb.failures = {}
   await leningPatch(row.id, { status: "actief" })
-  ok("a colleague puts the rejected one back by hand", rijVan(B).status === "actief" && !("archiefReden" in rijVan(B)))
-  await aanvraagPatch(B, { status: "in_behandeling" })
-  ok("and it stays there", rijVan(B).status === "actief")
+  // A row without an aanvraag moves as before.
+  r = await leningPost({ project: "Met de hand" })
+  const HAND = (await r.json()).lening.id as string
+  activity.length = 0
+  r = await leningPatch(HAND, { status: "archief", lijst: "afgevallen" })
+  ok("a row without an aanvraag moves and touches no aanvraag", r.status === 200 && rij(HAND)?.lijst === "afgevallen" && statusLogs().length === 0)
+  r = await leningPatch(row.id, { status: "archief", lijst: "afgevallen" }, ADVISER)
+  ok("an adviser cannot move a row, so cannot change a status that way", r.status === 401 && aanvraag(B)?.status === "aanvullend_nodig")
 
   // The button Afwijzen (an aanvraag a colleague entered: no mail).
   reset()
@@ -382,6 +429,24 @@ async function main() {
   await aanvraagPatch("O1", { quote: quote({ loanAmount: 999000 }) })
   ok("and no longer follows the aanvraag", rij(H)?.hoofdsom === 305000)
 
+  // Linking a row that already stands in a list, or to an aanvraag that is rejected.
+  reset()
+  seedOld("K1"); seedOld("K2", { naam: "Vera Voorbeeld", bedrijfsnaam: "" }); seedOld("K3", { naam: "Wim Weg", bedrijfsnaam: "", status: "afgewezen" })
+  const maak = async (project: string, naar?: "gefund" | "afgevallen") => {
+    const id = (await (await leningPost({ project, hoofdsom: "100k" })).json()).lening.id as string
+    if (naar) await leningPatch(id, { status: "archief", lijst: naar })
+    return id
+  }
+  const G = await maak("Proef Holding", "gefund"), AF = await maak("Vera Voorbeeld", "afgevallen"), ACT = await maak("Wim Weg")
+  r = await leningPatch(G, { aanvraagId: "K1" })
+  ok("a row under Gefund is linked: its aanvraag becomes Goedgekeurd", r.status === 200 && aanvraag("K1")?.status === "goedgekeurd" && rij(G)?.aanvraagStatus === "goedgekeurd" && rij(G)?.lijst === "gefund")
+  r = await leningPatch(AF, { aanvraagId: "K2" })
+  ok("a row under Afgevallen is linked: its aanvraag becomes Afgewezen", r.status === 200 && aanvraag("K2")?.status === "afgewezen" && rij(AF)?.aanvraagStatus === "afgewezen" && rij(AF)?.lijst === "afgevallen")
+  r = await leningPatch(ACT, { aanvraagId: "K3" })
+  ok("a row on the overview is linked to a rejected aanvraag: the row goes to Afgevallen", r.status === 200 && rij(ACT)?.status === "archief" && rij(ACT)?.lijst === "afgevallen" && rij(ACT)?.aanvraagStatus === "afgewezen" && aanvraag("K3")?.status === "afgewezen")
+  r = await aanvraagPatch("K3", { status: "in_behandeling" })
+  ok("and comes back when that aanvraag is no longer rejected", rij(ACT)?.status === "actief")
+
   /* ---------- rows that were linked before the row kept these details ---------- */
   reset()
   seedOld("L1")
@@ -456,6 +521,62 @@ async function main() {
   fakeDb.failures = {}
   r = await aanvraagPatch("bestaat-niet", { status: "goedgekeurd" })
   ok("an aanvraag that does not exist: 404 as before, no row touched", r.status === 404)
+
+  /* ---------- every aanvraag stands on the overview ---------- */
+  // Olivier, 2026-12-07: "Haal de knop 'zet op leningoverzicht' weg. Alle
+  // aanvragen die binnen komen in het portaal moeten zichtbaar zijn".
+  reset()
+  seedOld("H1", { status: "ingediend" })
+  seedOld("H2", { status: "afgewezen" })
+  seedOld("H3", { status: "in_behandeling", quote: { ...quote(), savedAt: "2026-12-01T10:00:00.000Z", savedBy: "collega@langefa.nl" } })
+  seedOld("H4")
+  r = await leningPost({ aanvraagId: "H4" })
+  const h4 = rijVan("H4").id
+  activity.length = 0
+  const lijst = () => listAanvragen(req("GET", "/api/admin/aanvragen", ADMIN))
+  r = await lijst()
+  ok("reading the list of aanvragen gives every aanvraag without a row its row", r.status === 200 && rijenVan("H1").length === 1 && rijenVan("H2").length === 1 && rijenVan("H3").length === 1)
+  ok("a new one stands on the overview with its office and submitter", rijVan("H1").status === "actief" && rijVan("H1").aanvraagStatus === "ingediend" && rijVan("H1").indiener === "Anna Adviseur" && rijVan("H1").createdBy === "automatisch")
+  ok("a rejected one goes straight to the list Afgevallen", rijVan("H2").status === "archief" && rijVan("H2").lijst === "afgevallen" && rijVan("H2").archiefReden === "afgewezen")
+  ok("one with a saved quote-mail gets the tick and the terms of the quote", rijVan("H3").quote === true && rijVan("H3").hoofdsom === 400000 && rijVan("H3").aanvraagStatus === "in_behandeling")
+  ok("an aanvraag that had a row keeps that one row", rijenVan("H4").length === 1 && rijVan("H4").id === h4)
+  ok("each new row is logged as made by the server", logged("lening_created").length === 3 && logged("lening_created").every((l) => l.details.hoe === "automatisch"))
+  ok("every aanvraag carries the mark, and nothing else of it changed", ["H1", "H2", "H3", "H4"].every((id) => aanvraag(id)?.leningRij === true) && aanvraag("H1")?.status === "ingediend" && aanvraag("H2")?.status === "afgewezen" && aanvraag("H1")?.leningBedrag === "215000")
+  const rijenNa = fakeDb.all("leningen").length
+  fakeDb.failures = { "query:leningen": 1 }
+  r = await lijst()
+  ok("the second time nothing is made and the overview is not even read", r.status === 200 && fakeDb.all("leningen").length === rijenNa && fakeDb.failures["query:leningen"] === 1)
+  fakeDb.failures = {}
+  // A row a colleague removes does not come back by itself.
+  fakeDb.collection("leningen").doc(rijVan("H1").id).delete()
+  r = await lijst()
+  ok("a row that was removed stays away", rijenVan("H1").length === 0)
+  // Two colleagues open the list at the same moment.
+  seedOld("H5")
+  await Promise.all([lijst(), lijst()])
+  ok("two colleagues at once: one row, not two", rijenVan("H5").length === 1)
+  // The overview cannot be read: the list still comes, and it is tried again.
+  seedOld("H6")
+  fakeDb.failures = { "query:leningen": 1 }
+  r = await lijst()
+  j = await r.json()
+  ok("the overview cannot be read: the list of aanvragen still comes, no row, no mark", r.status === 200 && j.aanvragen.length === 6 && rijenVan("H6").length === 0 && aanvraag("H6")?.leningRij === undefined)
+  fakeDb.failures = {}
+  fakeDb.failures = { "add:leningen": 1 }
+  r = await lijst()
+  ok("the row cannot be written: the list still comes and the mark is taken back", r.status === 200 && rijenVan("H6").length === 0 && aanvraag("H6")?.leningRij === undefined)
+  fakeDb.failures = {}
+  r = await lijst()
+  ok("the next time it is made", rijenVan("H6").length === 1 && aanvraag("H6")?.leningRij === true)
+  // A new aanvraag has its row from the submission; the list only adds the mark.
+  r = await submit(submitReq(ADVISER))
+  await runAfter()
+  const nieuw = (await r.json()).id as string
+  const voor = rijenVan(nieuw).length
+  r = await lijst()
+  ok("a submitted aanvraag keeps the one row it got when it came in", voor === 1 && rijenVan(nieuw).length === 1 && aanvraag(nieuw)?.leningRij === true)
+  r = await listForAdviser(req("GET", "/api/aanvragen", ADVISER))
+  ok("the adviser's own list still answers", r.status === 200)
 
   console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`)
   process.exit(fails === 0 ? 0 : 1)

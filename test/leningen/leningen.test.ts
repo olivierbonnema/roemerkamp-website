@@ -7,7 +7,7 @@
 // Fictitious names and amounts only.
 import {
   EMPTY_LENING, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, isIsoDatum, leningFase,
-  actueleCondities, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
+  actueleCondities, afgevallenRedenTekst, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
   renteLeningnemer, renteNetto, sanitizeLening, schatPasseerdatum, sortLeningen,
 } from "../../lib/leningen"
 
@@ -110,7 +110,7 @@ eq("a date in words", [fmtDatum("2026-12-01"), fmtDatum("2027-01-31"), fmtDatum(
 eq("days until", [dagenTot("2026-12-01", "2026-11-26"), dagenTot("2026-11-26", "2026-11-26"), dagenTot("2026-11-20", "2026-11-26"), dagenTot("2027-01-31", "2026-11-26"), dagenTot("", "2026-11-26")], [5, 0, -6, 66, null])
 eq("days until, in words", [fmtDagenTot(5), fmtDagenTot(1), fmtDagenTot(0), fmtDagenTot(-1), fmtDagenTot(-6), fmtDagenTot(null)], ["over 5 dagen", "morgen", "vandaag", "gisteren", "6 dagen geleden", ""])
 
-eq("totals of an empty list", leningTotals([]), { aantal: 0, hoofdsom: 0, gefund: 0, nogTeFunden: 0, nogTeFundenAantal: 0 })
+eq("totals of an empty list", leningTotals([]), { aantal: 0, hoofdsom: 0, gefund: 0, gefundAantal: 0, nogTeFunden: 0, nogTeFundenAantal: 0 })
 // Still to fund: only the loans with a termsheet whose money is not committed.
 eq("still to fund counts the termsheets that are not funded, not the quotes and the new aanvragen",
   leningTotals([
@@ -120,15 +120,31 @@ eq("still to fund counts the termsheets that are not funded, not the quotes and 
     { hoofdsom: 2100000, gefund: false, termsheet: false },
     { hoofdsom: 300000, gefund: true, termsheet: false },
   ]),
-  { aantal: 5, hoofdsom: 3145000, gefund: 425000, nogTeFunden: 620000, nogTeFundenAantal: 2 })
+  { aantal: 5, hoofdsom: 3145000, gefund: 425000, gefundAantal: 2, nogTeFunden: 620000, nogTeFundenAantal: 2 })
 eq("the list of a row that left the overview: what is stored, otherwise from why it was archived",
   [lijstVan({ lijst: "afgevallen" }), lijstVan({ lijst: "gefund", archiefReden: "afgewezen" }), lijstVan({ archiefReden: "afgewezen" }), lijstVan({ archiefReden: "verwijderd" }), lijstVan({}), lijstVan({ lijst: "iets anders" })],
   ["afgevallen", "gefund", "afgevallen", "afgevallen", "gefund", "gefund"])
 eq("a row on the overview has no list, a row from before the lists is read as Gefund, a rejected one as Afgevallen",
   [leningFromStored("a", { project: "x", status: "actief", lijst: "gefund" }, () => null).lijst, leningFromStored("b", { project: "x", status: "archief" }, () => null).lijst, leningFromStored("c", { project: "x", status: "archief", archiefReden: "afgewezen" }, () => null).lijst, leningFromStored("d", { project: "x", status: "archief", lijst: "afgevallen" }, () => null).lijst],
   ["", "gefund", "afgevallen", "afgevallen"])
+eq("the reason of a row under Afgevallen is read, and only there",
+  [leningFromStored("a", { project: "x", status: "archief", lijst: "afgevallen", afgevallenReden: "Klant trok zich terug" }, () => null).afgevallenReden,
+    leningFromStored("b", { project: "x", status: "archief", lijst: "gefund", afgevallenReden: "x" }, () => null).afgevallenReden,
+    leningFromStored("c", { project: "x", status: "actief", afgevallenReden: "x" }, () => null).afgevallenReden,
+    leningFromStored("d", { project: "x", status: "archief", lijst: "afgevallen", afgevallenReden: 5 }, () => null).afgevallenReden],
+  ["Klant trok zich terug", "", "", ""])
+eq("what the list shows as the reason: the colleague's words, otherwise why the server put the row there",
+  [afgevallenRedenTekst({ afgevallenReden: "Te hoge LTV", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "verwijderd" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "" })],
+  ["Te hoge LTV", "Aanvraag afgewezen", "Aanvraag verwijderd", ""])
 eq("totals", leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }, { hoofdsom: 450000, gefund: true, termsheet: false }, { hoofdsom: 0, gefund: false, termsheet: false }]),
-  { aantal: 4, hoofdsom: 1750000, gefund: 1450000, nogTeFunden: 300000, nogTeFundenAantal: 1 })
+  { aantal: 4, hoofdsom: 1750000, gefund: 1450000, gefundAantal: 2, nogTeFunden: 300000, nogTeFundenAantal: 1 })
+// Olivier, 2026-12-07: "het blok 'gefund' in het dashboard is niet gekoppeld aan de aanvragen die gefund zijn".
+eq("the tile Gefund also counts the loans in the list Gefund; the other amounts are of the overview alone",
+  leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }], [{ hoofdsom: 250000 }, { hoofdsom: 0 }, { hoofdsom: 600000 }]),
+  { aantal: 2, hoofdsom: 1300000, gefund: 1850000, gefundAantal: 4, nogTeFunden: 300000, nogTeFundenAantal: 1 })
+eq("only the list Gefund, nothing ticked on the overview",
+  leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: false }], [{ hoofdsom: 750000 }]),
+  { aantal: 1, hoofdsom: 300000, gefund: 750000, gefundAantal: 1, nogTeFunden: 0, nogTeFundenAantal: 0 })
 
 /* ---------- order ---------- */
 eq("the nearest passeerdatum first, rows without a date last and oldest first",
@@ -210,7 +226,7 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : null)
 const byKey = (o: object) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)))
 eq("a stored row with missing fields is read safely",
   byKey(leningFromStored("L1", { project: "Voorbeeld", hoofdsom: "veel", gefund: "ja", status: "onbekend" }, iso)),
-  byKey({ id: "L1", ...EMPTY_LENING, project: "Voorbeeld", passeerTekst: "", status: "actief", aanvraagId: "", aanvraagStatus: "", kantoor: "", indiener: "", archiefReden: "", lijst: "", createdAt: null, updatedAt: null, archivedAt: null }))
+  byKey({ id: "L1", ...EMPTY_LENING, project: "Voorbeeld", passeerTekst: "", status: "actief", aanvraagId: "", aanvraagStatus: "", kantoor: "", indiener: "", archiefReden: "", lijst: "", afgevallenReden: "", createdAt: null, updatedAt: null, archivedAt: null }))
 const gekoppeld = leningFromStored("L3", { project: "Voorbeeld", aanvraagId: "A1", aanvraagStatus: "in_behandeling", kantoor: "Voorbeeldkantoor Teststad", indiener: "Anna Adviseur", status: "archief", archiefReden: "afgewezen" }, iso)
 eq("a row with an aanvraag is read with its status, office, person and why it is in the archive",
   [gekoppeld.aanvraagStatus, gekoppeld.kantoor, gekoppeld.indiener, gekoppeld.archiefReden], ["in_behandeling", "Voorbeeldkantoor Teststad", "Anna Adviseur", "afgewezen"])

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
+import { rijenVoorAanvragen } from "@/lib/lening-sync"
 
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
 
@@ -44,6 +45,11 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       console.error("[admin/aanvragen] namen van indieners niet gelezen:", err)
     }
+
+    // Every aanvraag stands on the overview of loans. One that has no row yet
+    // gets it here, once (lib/lening-sync.ts). Waited for, so the list of loans
+    // the screen reads next has the new rows. It cannot fail this list.
+    await rijenVoorAanvragen(snap.docs.map((doc) => ({ id: doc.id, data: doc.data() || {} })), { uid: admin.uid, email: admin.email || "" })
 
     const now = Date.now()
     const SIX_MINUTES = 6 * 60 * 1000
