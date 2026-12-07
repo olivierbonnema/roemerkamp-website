@@ -7,7 +7,7 @@
 // Fictitious names and amounts only.
 import {
   EMPTY_LENING, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, isIsoDatum, leningFase,
-  actueleCondities, koppelVoorstellen, lijstVan, naamWoorden, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
+  actueleCondities, afgevallenRedenTekst, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
   renteLeningnemer, renteNetto, sanitizeLening, schatPasseerdatum, sortLeningen,
 } from "../../lib/leningen"
 
@@ -127,6 +127,15 @@ eq("the list of a row that left the overview: what is stored, otherwise from why
 eq("a row on the overview has no list, a row from before the lists is read as Gefund, a rejected one as Afgevallen",
   [leningFromStored("a", { project: "x", status: "actief", lijst: "gefund" }, () => null).lijst, leningFromStored("b", { project: "x", status: "archief" }, () => null).lijst, leningFromStored("c", { project: "x", status: "archief", archiefReden: "afgewezen" }, () => null).lijst, leningFromStored("d", { project: "x", status: "archief", lijst: "afgevallen" }, () => null).lijst],
   ["", "gefund", "afgevallen", "afgevallen"])
+eq("the reason of a row under Afgevallen is read, and only there",
+  [leningFromStored("a", { project: "x", status: "archief", lijst: "afgevallen", afgevallenReden: "Klant trok zich terug" }, () => null).afgevallenReden,
+    leningFromStored("b", { project: "x", status: "archief", lijst: "gefund", afgevallenReden: "x" }, () => null).afgevallenReden,
+    leningFromStored("c", { project: "x", status: "actief", afgevallenReden: "x" }, () => null).afgevallenReden,
+    leningFromStored("d", { project: "x", status: "archief", lijst: "afgevallen", afgevallenReden: 5 }, () => null).afgevallenReden],
+  ["Klant trok zich terug", "", "", ""])
+eq("what the list shows as the reason: the colleague's words, otherwise why the server put the row there",
+  [afgevallenRedenTekst({ afgevallenReden: "Te hoge LTV", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "verwijderd" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "" })],
+  ["Te hoge LTV", "Aanvraag afgewezen", "Aanvraag verwijderd", ""])
 eq("totals", leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }, { hoofdsom: 450000, gefund: true, termsheet: false }, { hoofdsom: 0, gefund: false, termsheet: false }]),
   { aantal: 4, hoofdsom: 1750000, gefund: 1450000, nogTeFunden: 300000, nogTeFundenAantal: 1 })
 
@@ -205,40 +214,12 @@ eq("a row for an aanvraag with a saved quote-mail and termsheet: the latest term
 eq("a quote-mail that was never saved ticks nothing",
   leningFromAanvraag({ ...basis, quote: { data: quoteData } }).quote, false)
 
-/* ---------- which row belongs to which aanvraag ---------- */
-eq("the telling words of a name", [naamWoorden("Proef Holding B.V."), naamWoorden("J. de Vries-Jansen"), naamWoorden("Café Zoë Beheer"), naamWoorden("B.V."), naamWoorden("")],
-  [["proef"], ["vries", "jansen"], ["cafe", "zoe"], [], []])
-const av = (id: string, naam: string, namen: string[] = []) => ({ id, naam, namen: [naam, ...namen], ingediend: "2026-11-18T09:00:00.000Z", bedrag: 215000 })
-const rj = (id: string, project: string, aanvraagId = "") => ({ id, project, aanvraagId })
-const paren = (rijen: ReturnType<typeof rj>[], aanvragen: ReturnType<typeof av>[]) => koppelVoorstellen(rijen, aanvragen).map((p) => `${p.leningId}>${p.aanvraagId}`)
-eq("a row named after the surname fits the aanvraag of that person",
-  paren([rj("L1", "Proef")], [av("A1", "Proef Holding B.V.", ["Piet Proef"]), av("A2", "Vera Voorbeeld")]), ["L1>A1"])
-eq("the proposal carries what is needed to recognise the aanvraag",
-  koppelVoorstellen([rj("L1", "Proef")], [av("A1", "Proef Holding B.V.")]), [{ leningId: "L1", project: "Proef", aanvraagId: "A1", naam: "Proef Holding B.V.", ingediend: "2026-11-18T09:00:00.000Z", bedrag: 215000 }])
-eq("the name of the applicant counts beside the name of the company",
-  paren([rj("L1", "Piet Proef")], [av("A1", "Proef Holding B.V.", ["Piet Proef"])]), ["L1>A1"])
-eq("every telling word of the row must be in the aanvraag",
-  paren([rj("L1", "Proef en Test")], [av("A1", "Proef Holding B.V.")]), [])
-eq("capitals, accents, dots and 'B.V.' make no difference",
-  paren([rj("L1", "PROEF holding bv"), rj("L2", "Zoe")], [av("A1", "Proef Holding B.V."), av("A2", "Zoë Vastgoed")]), ["L1>A1", "L2>A2"])
-eq("a row that fits two aanvragen gets no proposal",
-  paren([rj("L1", "Proef")], [av("A1", "Proef Holding B.V."), av("A2", "Piet Proef")]), [])
-eq("an aanvraag that fits two rows is proposed for neither",
-  paren([rj("L1", "Proef"), rj("L2", "Proef Holding")], [av("A1", "Proef Holding B.V.")]), [])
-eq("a row with only general words gets no proposal",
-  paren([rj("L1", "Vastgoed Holding B.V."), rj("L2", "")], [av("A1", "Vastgoed Holding B.V.")]), [])
-eq("a row that already has an aanvraag is left alone",
-  paren([rj("L1", "Proef", "A9")], [av("A1", "Proef Holding B.V.")]), [])
-eq("a part of a word is no match",
-  paren([rj("L1", "Pro")], [av("A1", "Proef Holding B.V.")]), [])
-eq("no aanvragen, no proposals", paren([rj("L1", "Proef")], []), [])
-
 /* ---------- reading a stored row ---------- */
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : null)
 const byKey = (o: object) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)))
 eq("a stored row with missing fields is read safely",
   byKey(leningFromStored("L1", { project: "Voorbeeld", hoofdsom: "veel", gefund: "ja", status: "onbekend" }, iso)),
-  byKey({ id: "L1", ...EMPTY_LENING, project: "Voorbeeld", passeerTekst: "", status: "actief", aanvraagId: "", aanvraagStatus: "", kantoor: "", indiener: "", archiefReden: "", lijst: "", createdAt: null, updatedAt: null, archivedAt: null }))
+  byKey({ id: "L1", ...EMPTY_LENING, project: "Voorbeeld", passeerTekst: "", status: "actief", aanvraagId: "", aanvraagStatus: "", kantoor: "", indiener: "", archiefReden: "", lijst: "", afgevallenReden: "", createdAt: null, updatedAt: null, archivedAt: null }))
 const gekoppeld = leningFromStored("L3", { project: "Voorbeeld", aanvraagId: "A1", aanvraagStatus: "in_behandeling", kantoor: "Voorbeeldkantoor Teststad", indiener: "Anna Adviseur", status: "archief", archiefReden: "afgewezen" }, iso)
 eq("a row with an aanvraag is read with its status, office, person and why it is in the archive",
   [gekoppeld.aanvraagStatus, gekoppeld.kantoor, gekoppeld.indiener, gekoppeld.archiefReden], ["in_behandeling", "Voorbeeldkantoor Teststad", "Anna Adviseur", "afgewezen"])

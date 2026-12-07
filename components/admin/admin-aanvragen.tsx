@@ -244,6 +244,8 @@ export function AdminAanvragen() {
   // Aanvragen that have a row on the dashboard of Beheer (lib/leningen.ts), and
   // whether that row is on the overview or in its archive.
   const [opOverzicht, setOpOverzicht] = useState<Record<string, "actief" | "gefund" | "afgevallen">>({})
+  // Why a colleague put the loan of an aanvraag under Afgevallen, when one was given.
+  const [afgevallenReden, setAfgevallenReden] = useState<Record<string, string>>({})
   const [addingLening, setAddingLening] = useState<string | null>(null)
   // The aanvraag whose rejection dialog is open (components/admin/afwijzen-dialog.tsx).
   const [afwijzen, setAfwijzen] = useState<Aanvraag | null>(null)
@@ -269,6 +271,11 @@ export function AdminAanvragen() {
         if (l.status === "actief" || !map[l.aanvraagId]) map[l.aanvraagId] = l.status !== "archief" ? "actief" : l.lijst === "afgevallen" ? "afgevallen" : "gefund"
       }
       setOpOverzicht(map)
+      const redenen: Record<string, string> = {}
+      for (const l of (Array.isArray(data.leningen) ? data.leningen : [])) {
+        if (typeof l?.aanvraagId === "string" && l.aanvraagId && l.lijst === "afgevallen" && typeof l.afgevallenReden === "string" && l.afgevallenReden) redenen[l.aanvraagId] = l.afgevallenReden
+      }
+      setAfgevallenReden(redenen)
     } catch {}
   }
 
@@ -877,6 +884,11 @@ export function AdminAanvragen() {
                   <span className="inline-flex items-center gap-1 mt-1 ml-1 px-2 py-0.5 rounded-full text-[11px] font-medium font-sans bg-emerald-50 text-emerald-700">
                     Behandelaar: {a.assignedTo.split("@")[0]}
                   </span>
+                )}
+                {afgevallenReden[a.id] && (
+                  <p data-afgevallen-reden className="text-xs text-gray-500 font-sans mt-1.5">
+                    Afgevallen: <span className="font-medium text-gray-700">{afgevallenReden[a.id]}</span>
+                  </p>
                 )}
                 {indiener(a) && (
                   <p data-indiener className="text-xs text-gray-500 font-sans mt-1.5" title={a.userName && a.userEmail ? a.userEmail : undefined}>

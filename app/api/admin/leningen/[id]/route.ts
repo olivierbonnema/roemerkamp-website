@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { FieldValue } from "firebase-admin/firestore"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
-import { LENINGEN_COLLECTION, lijstVan, sanitizeLening } from "@/lib/leningen"
+import { AFGEVALLEN_REDEN_MAX, LENINGEN_COLLECTION, lijstVan, sanitizeLening } from "@/lib/leningen"
 import { leningenGewijzigd } from "@/lib/leningen-stand"
 import { aanvraagNaVerplaatsen, koppelVelden } from "@/lib/lening-sync"
 
@@ -25,7 +25,8 @@ async function verifyAdmin(req: NextRequest) {
 // Change fields of a row, or move it: `{ status: "archief", lijst: "gefund" }`
 // for a loan that went through, `{ status: "archief", lijst: "afgevallen" }`
 // for one that did not, `{ status: "actief" }` to put it back on the overview.
-// Without `lijst` a row goes to "gefund", as a page from before the lists asks. `{ aanvraagId }` links
+// Without `lijst` a row goes to "gefund", as a page from before the lists asks.
+// With "afgevallen" a `reden` may come along: why, in the colleague's words. `{ aanvraagId }` links
 // a row that was typed by hand to an aanvraag, so it follows that aanvraag from
 // then on (lib/lening-sync.ts); `{ aanvraagId: "" }` takes the link away.
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -51,6 +52,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const lijst = body.lijst
   if (lijst !== undefined && (status !== "archief" || (lijst !== "gefund" && lijst !== "afgevallen"))) {
     return NextResponse.json({ error: "Ongeldige lijst." }, { status: 400 })
+  }
+  // The reason belongs to a row that goes to, or stands under, Afgevallen.
+  const reden = body.reden
+  if (reden !== undefined) {
+    if (typeof reden !== "string" || status !== "archief" || lijst !== "afgevallen") return NextResponse.json({ error: "Ongeldige reden." }, { status: 400 })
+    if (reden.length > AFGEVALLEN_REDEN_MAX) return NextResponse.json({ error: `De reden is te lang (maximaal ${AFGEVALLEN_REDEN_MAX} tekens).` }, { status: 400 })
   }
   const koppel = body.aanvraagId
   if (koppel !== undefined && (typeof koppel !== "string" || koppel.includes("/"))) {
@@ -93,6 +100,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       update.lijst = naarLijst
       if (currentStatus !== "archief") update.archivedAt = FieldValue.serverTimestamp()
     }
+    // The reason: kept when one is given for Afgevallen (also for a row that
+    // already stands there), dropped when the row leaves that list.
+    const naarAfgevallen = status === "archief" && lijst === "afgevallen"
+    if (naarAfgevallen && typeof reden === "string") {
+      if (reden.trim()) update.afgevallenReden = reden.trim()
+      else if (current.afgevallenReden !== undefined) update.afgevallenReden = FieldValue.delete()
+    }
+    if (moved && !naarAfgevallen && current.afgevallenReden !== undefined) update.afgevallenReden = FieldValue.delete()
     if (moved && status === "actief") {
       update.status = "actief"
       update.archivedAt = FieldValue.delete()
@@ -139,10 +154,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         userEmail: admin.email || "",
         targetId: id,
         targetType: "lening",
-        details: { project, ...(status === "archief" ? { lijst: naarLijst } : {}) },
+        details: { project, ...(status === "archief" ? { lijst: naarLijst } : {}), ...(typeof update.afgevallenReden === "string" ? { reden: update.afgevallenReden.slice(0, 200) } : {}) },
       })
     }
-    const changed = [...Object.keys(checked.fields), ...(koppelt ? [koppel ? "gekoppeld aan aanvraag" : "losgemaakt van aanvraag"] : [])]
+    const changed = [
+      ...Object.keys(checked.fields),
+      ...(koppelt ? [koppel ? "gekoppeld aan aanvraag" : "losgemaakt van aanvraag"] : []),
+      ...(!moved && update.afgevallenReden !== undefined ? ["reden van afvallen"] : []),
+    ]
     if (changed.length > 0) {
       await logActivity({
         action: "lening_updated",

@@ -249,6 +249,41 @@ async function main() {
   }
   r = await patch(L2, ADVISER, { status: "archief", lijst: "afgevallen" })
   ok("an adviser cannot move a row to a list", r.status === 401 && stored(L2)?.status === "actief")
+
+  // The reason a colleague gives for Afgevallen (Olivier, 2026-12-07).
+  activity.length = 0
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen", reden: "  Klant heeft zich teruggetrokken  " })
+  ok("to Afgevallen with a reason: the reason is kept, trimmed", r.status === 200 && stored(L1)?.lijst === "afgevallen" && stored(L1)?.afgevallenReden === "Klant heeft zich teruggetrokken")
+  ok("the reason is in the log of the move", (logged("lening_archived")[0]?.details as Record<string, unknown>)?.reden === "Klant heeft zich teruggetrokken")
+  all = await listed()
+  ok("the list gives the reason", all.find((l) => l.id === L1)?.afgevallenReden === "Klant heeft zich teruggetrokken" && all.find((l) => l.id === L2)?.afgevallenReden === "")
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen", reden: "Financiering elders rond" })
+  ok("another reason for a row that already stands there: replaced, logged as a change", r.status === 200 && stored(L1)?.afgevallenReden === "Financiering elders rond" && logged("lening_archived").length === 1 && logged("lening_updated").some((a) => (a.details as Record<string, unknown>).velden === "reden van afvallen"))
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen" })
+  ok("the same move without a reason leaves the reason", r.status === 200 && stored(L1)?.afgevallenReden === "Financiering elders rond")
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen", reden: "   " })
+  ok("an empty reason takes the reason away", r.status === 200 && !("afgevallenReden" in (stored(L1) || {})))
+  await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen", reden: "Te hoge LTV" })
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "gefund" })
+  ok("from Afgevallen to Gefund: the reason goes", r.status === 200 && !("afgevallenReden" in (stored(L1) || {})) && (await listed()).find((l) => l.id === L1)?.afgevallenReden === "")
+  await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen", reden: "Te hoge LTV" })
+  r = await patch(L1, ADMIN, { status: "actief" })
+  ok("back on the overview: the reason goes", r.status === 200 && !("afgevallenReden" in (stored(L1) || {})))
+  await patch(L1, ADMIN, { status: "archief", lijst: "gefund" })
+  for (const [label, body, error] of [
+    ["a reason for Gefund", { status: "archief", lijst: "gefund", reden: "x" }, "Ongeldige reden."],
+    ["a reason without a move", { reden: "x" }, "Ongeldige reden."],
+    ["a reason with status actief", { status: "actief", reden: "x" }, "Ongeldige reden."],
+    ["a reason that is no text", { status: "archief", lijst: "afgevallen", reden: 5 }, "Ongeldige reden."],
+    ["a reason that is too long", { status: "archief", lijst: "afgevallen", reden: "x".repeat(501) }, "De reden is te lang (maximaal 500 tekens)."],
+  ] as const) {
+    r = await patch(L2, ADMIN, body)
+    j = await r.json()
+    ok(`${label}: 400 that says so`, r.status === 400 && j.error === error && stored(L2)?.status === "actief" && !("afgevallenReden" in (stored(L2) || {})), `${r.status} ${j.error}`)
+  }
+  r = await patch(L2, ADMIN, { status: "archief", lijst: "afgevallen", reden: "x".repeat(500) })
+  ok("a reason of exactly the longest length is accepted", r.status === 200 && stored(L2)?.afgevallenReden?.length === 500)
+  await patch(L2, ADMIN, { status: "actief" })
   activity.length = 0
 
   r = await patch(L1, ADMIN, { status: "actief" })

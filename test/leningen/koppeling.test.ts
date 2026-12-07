@@ -390,7 +390,7 @@ async function main() {
   r = await leningen("?alleen=aanvragen")
   j = await r.json()
   ok("the list for linking has the aanvragen without a row, and only what is needed to recognise one",
-    r.status === 200 && j.aanvragen.length === 1 && j.aanvragen[0].id === "O1" && j.aanvragen[0].naam === "Proef Holding B.V." && j.aanvragen[0].bedrag === 215000 && j.aanvragen[0].status === "in_behandeling" && Object.keys(j.aanvragen[0]).sort().join() === "bedrag,id,ingediend,naam,namen,status" && JSON.stringify(j.aanvragen[0].namen) === '["Proef Holding B.V.","Piet Proef"]', JSON.stringify(j.aanvragen))
+    r.status === 200 && j.aanvragen.length === 1 && j.aanvragen[0].id === "O1" && j.aanvragen[0].naam === "Proef Holding B.V." && j.aanvragen[0].bedrag === 215000 && j.aanvragen[0].status === "in_behandeling" && Object.keys(j.aanvragen[0]).sort().join() === "bedrag,id,ingediend,naam,status", JSON.stringify(j.aanvragen))
 
   r = await leningPatch(H, { aanvraagId: "bestaat-niet" })
   ok("linking to an aanvraag that does not exist: 404", r.status === 404 && rij(H)?.aanvraagId === "")

@@ -63,8 +63,6 @@ export async function GET(req: NextRequest) {
           return {
             id: doc.id,
             naam: String(d.bedrijfsnaam || d.naam || "Aanvraag zonder naam"),
-            // Every name of the aanvraag, for proposing which row belongs to it (koppelVoorstellen).
-            namen: [d.bedrijfsnaam, d.naam, d.medeNaam].filter((n): n is string => typeof n === "string" && !!n.trim()),
             ingediend: toIso(d.createdAt),
             bedrag: parseBedrag(typeof d.leningBedrag === "string" ? d.leningBedrag : "") ?? 0,
             status: typeof d.status === "string" ? d.status : "ingediend",

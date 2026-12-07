@@ -264,6 +264,7 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
         update.archivedAt = FieldValue.delete()
         if (nu.archiefReden !== undefined) update.archiefReden = FieldValue.delete()
         if (nu.lijst !== undefined) update.lijst = FieldValue.delete()
+        if (nu.afgevallenReden !== undefined) update.afgevallenReden = FieldValue.delete()
         verplaatst = "lening_restored"
       }
       if (Object.keys(update).length === 0) continue

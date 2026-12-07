@@ -42,6 +42,19 @@ export const LENING_LIJSTEN: { id: LeningLijst; label: string; leeg: string }[] 
   { id: "afgevallen", label: "Afgevallen", leeg: "Nog geen leningen. Een lening komt hier als hij niet doorgaat of is afgewezen." },
 ]
 
+// The reason a colleague gives when a row goes to Afgevallen (Olivier,
+// 2026-12-07: "als we een lening op afgevallen zetten moet er een functie
+// komen om een reden te geven"). Free text, not required.
+export const AFGEVALLEN_REDEN_MAX = 500
+
+/**
+ * What the list Afgevallen shows as the reason of a row: what the colleague
+ * wrote, otherwise why the server put the row there.
+ */
+export function afgevallenRedenTekst(l: Pick<Lening, "afgevallenReden" | "archiefReden">): string {
+  return l.afgevallenReden || (l.archiefReden === "afgewezen" ? "Aanvraag afgewezen" : l.archiefReden === "verwijderd" ? "Aanvraag verwijderd" : "")
+}
+
 /** The list of a stored row that is not on the overview. */
 export function lijstVan(d: { lijst?: unknown; archiefReden?: unknown }): LeningLijst {
   if (d.lijst === "gefund" || d.lijst === "afgevallen") return d.lijst
@@ -92,6 +105,9 @@ export interface Lening extends LeningFields {
   archiefReden: string
   // The list a row that left the overview stands in, "" on the overview.
   lijst: LeningLijst | ""
+  // Why a colleague put the row under Afgevallen, in his own words. "" when
+  // none was given or the row is not there.
+  afgevallenReden: string
   createdAt: string | null
   updatedAt: string | null
   archivedAt: string | null
@@ -450,6 +466,7 @@ export function leningFromStored(id: string, d: Record<string, unknown>, toIso: 
     indiener: text(d.indiener),
     archiefReden: text(d.archiefReden),
     lijst: d.status === "archief" ? lijstVan(d) : "",
+    afgevallenReden: d.status === "archief" && lijstVan(d) === "afgevallen" ? text(d.afgevallenReden) : "",
     createdAt,
     updatedAt: toIso(d.updatedAt),
     archivedAt: toIso(d.archivedAt),
@@ -660,61 +677,6 @@ export function leningFromAanvraag(a: AanvraagForLening): LeningFields {
     quote: !!a.quote && typeof a.quote === "object" && !!tekst(a.quote.savedAt),
     termsheet: !!a.termsheet && typeof a.termsheet === "object" && !!tekst(a.termsheet.savedAt),
   }
-}
-
-/* ---------- which row that was typed by hand belongs to which aanvraag ---------- */
-
-// Olivier, 2026-12-07: "Koppel ook de bestaande aanvragen in het dashboard aan
-// aanvragen in de 'aanvragen' tab die er handmatig in zijn gezet. Als er geen
-// aanvraag voor is die matcht dan kan je het laten". The dashboard proposes the
-// pairs and a colleague confirms them: a wrong link would make a row follow
-// the wrong aanvraag.
-
-// Words that say nothing about who it is.
-const ALGEMEEN = new Set([
-  "bv", "nv", "vof", "cv", "holding", "holdings", "beheer", "vastgoed", "groep", "group", "invest", "investments", "beleggingen",
-  "de", "het", "van", "der", "den", "ter", "ten", "en", "zn", "zoon", "zonen", "cs", "dhr", "mevr", "heer", "mevrouw", "fam", "familie", "the", "and",
-])
-
-/** The words of a name that tell who it is: lower case, no accents, no initials, no "B.V." or "Vastgoed". */
-export function naamWoorden(naam: string): string[] {
-  const woorden = naam.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/)
-  return [...new Set(woorden.filter((w) => w.length >= 3 && !ALGEMEEN.has(w)))]
-}
-
-export interface KoppelVoorstel {
-  leningId: string
-  project: string
-  aanvraagId: string
-  naam: string
-  ingediend: string | null
-  bedrag: number
-}
-
-/**
- * For every row without an aanvraag: the one aanvraag without a row whose name
- * holds every telling word of the name of the row. A row with no telling word,
- * a row that fits several aanvragen and an aanvraag that fits several rows get
- * no proposal: in doubt nothing is linked.
- */
-export function koppelVoorstellen(
-  rijen: Pick<Lening, "id" | "project" | "aanvraagId">[],
-  aanvragen: { id: string; naam: string; namen?: string[]; ingediend: string | null; bedrag: number }[],
-): KoppelVoorstel[] {
-  const kandidaten = aanvragen.map((a) => ({ a, woorden: new Set(naamWoorden([a.naam, ...(a.namen ?? [])].join(" "))) }))
-  const paren: KoppelVoorstel[] = []
-  for (const rij of rijen) {
-    if (rij.aanvraagId) continue
-    const woorden = naamWoorden(rij.project)
-    if (woorden.length === 0) continue
-    const past = kandidaten.filter((k) => woorden.every((w) => k.woorden.has(w)))
-    if (past.length !== 1) continue
-    const a = past[0].a
-    paren.push({ leningId: rij.id, project: rij.project, aanvraagId: a.id, naam: a.naam, ingediend: a.ingediend, bedrag: a.bedrag })
-  }
-  const aantal = new Map<string, number>()
-  for (const p of paren) aantal.set(p.aanvraagId, (aantal.get(p.aanvraagId) ?? 0) + 1)
-  return paren.filter((p) => aantal.get(p.aanvraagId) === 1)
 }
 
 /* ---------- how the screen writes things ---------- */
