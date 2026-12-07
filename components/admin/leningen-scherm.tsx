@@ -21,7 +21,15 @@ import {
 //
 // So it is the portal, set as a board: the dark blue of the menu as a band on
 // top with the logo, the totals in one row between thin lines, and two tables
-// whose columns stand on the same grid. Nothing can be clicked except the
+// whose columns stand on the same grid.
+//
+// That grid is one CSS grid for both tables (KOLOMMEN), and every table and
+// every row in it is a subgrid. A column is as wide as the widest text in it,
+// in either table, and never narrower than its width in the design. So no
+// text is cut off, whatever letters the computer draws with: the screen uses
+// the letters of the computer it runs on, and those differ in width (found on
+// 2026-12-07: "24 mnd" and "18 dec 2026" were cut off on a Mac). Only the name
+// of the project gives way, with dots, when a row is too full. Nothing can be clicked except the
 // cross. The data, the reading every minute and the full screen of the browser
 // are in admin-leningen.tsx.
 //
@@ -47,9 +55,27 @@ const STAPPEN = [
   { key: "gefund", label: "Gefund" },
 ] as const
 
+// The columns of both tables: the project takes what is left, every other
+// column is at least its width in the design and grows with its widest text.
+const KOLOMMEN = [
+  "minmax(200px, 1fr)",          // project
+  "minmax(122px, max-content)",  // hoofdsom
+  ...STAPPEN.map(() => "minmax(62px, max-content)"),
+  "minmax(84px, max-content)",   // rente leningnemer
+  "minmax(76px, max-content)",   // bruto rente
+  "minmax(76px, max-content)",   // netto rente
+  "minmax(76px, max-content)",   // duur
+  "minmax(87px, max-content)",   // zekerheid
+  "minmax(76px, max-content)",   // LTV
+  "minmax(103px, max-content)",  // passeerdatum
+  "minmax(117px, max-content)",  // the days until it
+].join(" ")
+// A table and a row take over the columns of the grid they stand in.
+const SUBGRID = "grid grid-cols-subgrid col-span-full"
+
 // No alignment in the base: a cell says itself whether it stands left, right or in the middle.
-const TH = "px-3 pb-2.5 text-[12px] leading-tight font-medium font-sans text-gray-500 whitespace-nowrap align-bottom"
-const TD = "px-3 py-[7px] text-[14px] leading-6 font-sans text-gray-700 whitespace-nowrap overflow-hidden text-ellipsis"
+const TH = "px-3 pb-2.5 text-[12px] leading-tight font-medium font-sans text-gray-500 whitespace-nowrap"
+const TD = "px-3 py-[7px] text-[14px] leading-6 font-sans text-gray-700 whitespace-nowrap"
 const GEEN = <span className="text-gray-300">-</span>
 
 const leningenTekst = (n: number) => (n === 1 ? "1 lening" : `${n} leningen`)
@@ -58,25 +84,6 @@ const tijd = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.g
 function datum(d: Date) {
   const t = d.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
   return t.charAt(0).toUpperCase() + t.slice(1)
-}
-
-// The same widths in both tables, so their columns line up.
-function Kolommen() {
-  return (
-    <colgroup>
-      <col />
-      <col className="w-[9%]" />
-      {STAPPEN.map((s) => <col key={s.key} className="w-[4.6%]" />)}
-      <col className="w-[6.2%]" />
-      <col className="w-[5.6%]" />
-      <col className="w-[5.6%]" />
-      <col className="w-[5.6%]" />
-      <col className="w-[6.4%]" />
-      <col className="w-[5.6%]" />
-      <col className="w-[7.6%]" />
-      <col className="w-[8.6%]" />
-    </colgroup>
-  )
 }
 
 function Stap({ ja, label }: { ja: boolean; label: string }) {
@@ -136,32 +143,34 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
   const row = (l: Lening) => {
     const dagen = l.passeerDatum && !(l.passeerTekst && passeerIsSchatting(l.passeerTekst)) ? dagenTot(l.passeerDatum, today) : null
     return (
-      <tr key={l.id} data-lening={l.id} className="border-b border-gray-100 last:border-b-0">
-        <td className={`${TD} pl-6`}>
-          <span className="font-semibold text-gray-900">{l.project}</span>
+      <div key={l.id} role="row" data-lening={l.id} className={`${SUBGRID} items-center border-b border-gray-100 last:border-b-0`}>
+        <div role="cell" data-kolom="project" className={`${TD} pl-6 min-w-0 overflow-hidden text-ellipsis`}>
+          {/* Not bold and half see-through on purpose (Olivier, 2026-12-07): the screen hangs
+              in the office, and a name must not be readable from across the room. */}
+          <span data-naam className="font-normal text-gray-900/45">{l.project}</span>
           {l.opmerking && <span className="ml-2.5 text-[13px] text-gray-500">{l.opmerking}</span>}
-        </td>
-        <td className={`${TD} text-right tabular-nums font-semibold text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || GEEN}</td>
+        </div>
+        <div role="cell" className={`${TD} text-right tabular-nums font-semibold text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || GEEN}</div>
         {STAPPEN.map((s) => (
-          <td key={s.key} className={`${TD} text-center`}><Stap ja={l[s.key]} label={s.label} /></td>
+          <div role="cell" key={s.key} className={`${TD} !px-2 text-center`}><Stap ja={l[s.key]} label={s.label} /></div>
         ))}
-        <td className={`${TD} text-right tabular-nums`}>{fmtPct(renteLeningnemer(l.brutoRente)) || GEEN}</td>
-        <td className={`${TD} text-right tabular-nums`}>{fmtPct(l.brutoRente) || GEEN}</td>
-        <td className={`${TD} text-right tabular-nums`}>{fmtPct(renteNetto(l.brutoRente)) || GEEN}</td>
-        <td className={`${TD} pl-6`}>{fmtDuur(l.duurMaanden) || GEEN}</td>
-        <td className={TD}>{l.zekerheid || GEEN}</td>
-        <td className={TD}>{l.ltv || GEEN}</td>
-        <td className={`${TD} tabular-nums`}>
+        <div role="cell" className={`${TD} text-right tabular-nums`}>{fmtPct(renteLeningnemer(l.brutoRente)) || GEEN}</div>
+        <div role="cell" className={`${TD} text-right tabular-nums`}>{fmtPct(l.brutoRente) || GEEN}</div>
+        <div role="cell" className={`${TD} text-right tabular-nums`}>{fmtPct(renteNetto(l.brutoRente)) || GEEN}</div>
+        <div role="cell" data-kolom="duur" className={`${TD} pl-6`}>{fmtDuur(l.duurMaanden) || GEEN}</div>
+        <div role="cell" data-kolom="zekerheid" className={TD}>{l.zekerheid || GEEN}</div>
+        <div role="cell" data-kolom="ltv" className={TD}>{l.ltv || GEEN}</div>
+        <div role="cell" data-kolom="passeerdatum" className={`${TD} tabular-nums`}>
           {l.passeerDatum ? fmtDatum(l.passeerDatum) : l.passeerTekst ? <span className="text-gray-500">{l.passeerTekst}</span> : GEEN}
-        </td>
-        <td className={`${TD} pr-6 text-right text-[13px]`}>
+        </div>
+        <div role="cell" data-kolom="dagen" className={`${TD} pr-6 text-right text-[13px]`}>
           {l.passeerDatum && l.passeerTekst && passeerIsSchatting(l.passeerTekst) ? (
             <span className="text-gray-400">geschat</span>
           ) : dagen !== null ? (
             <span className={dagen < 0 ? "text-amber-600 font-medium" : dagen <= 7 ? "text-[#F75D20] font-medium" : "text-gray-400"}>{fmtDagenTot(dagen)}</span>
           ) : null}
-        </td>
-      </tr>
+        </div>
+      </div>
     )
   }
 
@@ -191,44 +200,43 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
               <Totaal label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={leningenTekst(leningen.filter((l) => !l.gefund).length)} />
             </div>
 
+            <div data-tabellen className="grid" style={{ gridTemplateColumns: KOLOMMEN }}>
             {LENING_FASEN.filter((fase) => fase.id !== "ontvangen").map((fase) => {
               const rows = leningen.filter((l) => leningFase(l) === fase.id)
               const som = rows.reduce((sum, l) => sum + l.hoofdsom, 0)
               return (
-                <section key={fase.id} data-fase={fase.id} aria-labelledby={`scherm-fase-${fase.id}`} className="relative mt-4 border border-gray-200 rounded-xl bg-white overflow-hidden">
+                <section key={fase.id} data-fase={fase.id} role="table" aria-labelledby={`scherm-fase-${fase.id}`} className={`${SUBGRID} relative mt-4 border border-gray-200 rounded-xl bg-white overflow-hidden`}>
                   {/* The band behind the column names. One block, so it shows no seams when the view is scaled. */}
                   {rows.length > 0 && <div className="absolute inset-x-0 top-12 h-12 bg-[#f8f8fa] border-y border-gray-200" aria-hidden="true" />}
-                  <div className="flex items-center gap-3 px-6 h-12">
+                  <div className="col-span-full flex items-center gap-3 px-6 h-12">
                     <span className={`w-2.5 h-2.5 rounded-full ${FASE_DOT[fase.id]}`} aria-hidden="true" />
                     <h2 id={`scherm-fase-${fase.id}`} className="font-serif text-[20px] leading-none font-normal text-[#1E3A5F]">{fase.label}</h2>
                     <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[13px] font-medium font-sans tabular-nums">{rows.length}</span>
                     {rows.length > 0 && <span className="ml-auto font-serif text-[20px] leading-none text-[#1E3A5F] tabular-nums">{fmtBedrag(som) || "€ 0"}</span>}
                   </div>
                   {rows.length === 0 ? (
-                    <p className="px-6 pb-5 text-[14px] font-sans text-gray-400">{fase.leeg}</p>
+                    <p className="col-span-full px-6 pb-5 text-[14px] font-sans text-gray-400">{fase.leeg}</p>
                   ) : (
-                    <table className="relative w-full table-fixed border-collapse">
-                      <Kolommen />
-                      <thead>
-                        <tr className="h-12">
-                          <th className={`${TH} pl-6 text-left`}>Project</th>
-                          <th className={`${TH} text-right`}>Hoofdsom</th>
-                          {STAPPEN.map((s) => <th key={s.key} className={`${TH} !px-0 text-center`}>{s.label}</th>)}
-                          <th className={`${TH} text-right`}>Rente<br />leningnemer</th>
-                          <th className={`${TH} text-right`}>Bruto<br />rente</th>
-                          <th className={`${TH} text-right`}>Netto<br />rente</th>
-                          <th className={`${TH} pl-6 text-left`}>Duur</th>
-                          <th className={`${TH} text-left`}>Zekerheid</th>
-                          <th className={`${TH} text-left`}>LTV</th>
-                          <th className={`${TH} text-left`} colSpan={2}>Passeerdatum</th>
-                        </tr>
-                      </thead>
-                      <tbody>{rows.map(row)}</tbody>
-                    </table>
+                    <>
+                      <div role="row" data-kop className={`${SUBGRID} relative h-12 items-end`}>
+                        <div role="columnheader" className={`${TH} pl-6 text-left`}>Project</div>
+                        <div role="columnheader" className={`${TH} text-right`}>Hoofdsom</div>
+                        {STAPPEN.map((s) => <div role="columnheader" key={s.key} className={`${TH} !px-0 text-center`}>{s.label}</div>)}
+                        <div role="columnheader" className={`${TH} text-right`}>Rente<br />leningnemer</div>
+                        <div role="columnheader" className={`${TH} text-right`}>Bruto<br />rente</div>
+                        <div role="columnheader" className={`${TH} text-right`}>Netto<br />rente</div>
+                        <div role="columnheader" className={`${TH} pl-6 text-left`}>Duur</div>
+                        <div role="columnheader" className={`${TH} text-left`}>Zekerheid</div>
+                        <div role="columnheader" className={`${TH} text-left`}>LTV</div>
+                        <div role="columnheader" className={`${TH} col-span-2 text-left`}>Passeerdatum</div>
+                      </div>
+                      <div role="rowgroup" className={`${SUBGRID} relative`}>{rows.map(row)}</div>
+                    </>
                   )}
                 </section>
               )
             })}
+            </div>
           </div>
         </div>
       </div>
