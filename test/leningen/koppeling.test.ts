@@ -626,6 +626,38 @@ async function main() {
   j = await r.json()
   ok("and the next time it is filled in", kosten("rij-K5") === 3000)
 
+  /* ---------- a document that saves itself (2026-12-07) ---------- */
+  // Olivier: "Zorg dat aanpassingen die worden gemaakt aan de termsheet en de
+  // pitch elke seconden worden opgeslagen". The form sends `auto: true`.
+  reset()
+  seedOld("S1", { leningRij: true })
+  fakeDb.collection("leningen").doc("rij-S1").set({ project: "Proef S1", hoofdsom: 215000, status: "actief", aanvraagId: "S1", aanvraagStatus: "in_behandeling", kantoor: "", indiener: "", behandelingskosten: null })
+  const auto = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
+    docSave({ id: "TS-s1", type: "termsheet", name: "Termsheet - Jan Voorbeeld", data: termsheet(over), status: "concept", auto: true, ...extra })
+  r = await auto({}, { aanvraagId: "S1" })
+  ok("the first save by itself makes the document, logs that, and ticks Termsheet on the overview", r.status === 200 && !!fakeDb.read("documents", "TS-s1") && logged("document_created").length === 1 && rij("rij-S1")?.termsheet === true && rij("rij-S1")?.hoofdsom === 425000)
+  const standNa = JSON.stringify(aanvraag("S1")?.termsheet)
+  const rijNa = JSON.stringify(rij("rij-S1"))
+  activity.length = 0
+  fakeDb.failures = { "get:aanvragen": 1, "query:leningen": 1 }
+  r = await auto({ borrowers: [{ type: "privepersoon", name: "Jan Voorbeeld", address: "Teststraat 12" }] })
+  ok("a later save by itself stores what was typed", r.status === 200 && (fakeDb.read("documents", "TS-s1") as Row).data.borrowers[0].address === "Teststraat 12")
+  ok("without a line in the activity log", activity.length === 0)
+  ok("and without reading the aanvraag or the overview when the terms are the same", fakeDb.failures["get:aanvragen"] === 1 && fakeDb.failures["query:leningen"] === 1 && JSON.stringify(aanvraag("S1")?.termsheet) === standNa && JSON.stringify(rij("rij-S1")) === rijNa)
+  fakeDb.failures = {}
+  r = await auto({ borrowers: [{ type: "privepersoon", name: "Jan Voorbeeld", address: "Teststraat 12" }], rentePct: 8.75 })
+  ok("a changed rate is carried to the overview by a save by itself too", r.status === 200 && rij("rij-S1")?.brutoRente === 8.75 && logged("lening_updated").length === 1 && logged("document_updated").length === 0)
+  r = await auto({ borrowers: [{ type: "privepersoon", name: "Jan Voorbeeld", address: "Teststraat 12" }], rentePct: 8.75, loanParts: [{ amount: 500000, typeLabel: "Lening bij aanvang" }] })
+  ok("and a changed hoofdsom", rij("rij-S1")?.hoofdsom === 500000)
+  r = await docSave({ id: "TS-s1", type: "termsheet", name: "Termsheet - Jan Voorbeeld", data: termsheet({ rentePct: 8.75, loanParts: [{ amount: 500000, typeLabel: "Lening bij aanvang" }] }), status: "concept" })
+  ok("the button Opslaan still logs the change and writes the summary on the aanvraag", r.status === 200 && logged("document_updated").length === 1 && JSON.stringify(aanvraag("S1")?.termsheet) !== standNa)
+  r = await docSave({ id: "P-s1", type: "pitch", name: "Pitch - Jan Voorbeeld", data: { geldnemers: [{ name: "Jan Voorbeeld" }] }, auto: true, aanvraagId: "S1" })
+  const pitchLogs = logged("document_created").length
+  r = await docSave({ id: "P-s1", type: "pitch", name: "Pitch - Jan Voorbeeld", data: { geldnemers: [{ name: "Jan Voorbeeld" }, { name: "Piet Proef" }] }, auto: true })
+  ok("a pitch saves itself too: made once, changed without a log line, the overview untouched", r.status === 200 && pitchLogs === 1 && logged("document_created").length === 1 && (fakeDb.read("documents", "P-s1") as Row).data.geldnemers.length === 2 && rij("rij-S1")?.hoofdsom === 500000)
+  r = await docSave({ id: "TS-s1", type: "termsheet", name: "X", data: termsheet(), auto: true }, ADVISER)
+  ok("an adviser cannot save a document, by itself or otherwise", r.status === 401 || r.status === 403)
+
   console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`)
   process.exit(fails === 0 ? 0 : 1)
 }
