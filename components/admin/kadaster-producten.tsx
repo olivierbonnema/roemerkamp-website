@@ -11,6 +11,13 @@ import { isKikObject, kikAanduiding, KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, leesAa
 // the price named, and a product that is already there is shown instead of
 // ordered again.
 //
+// A product that is in the dossier can be read in the window itself
+// (Olivier, 2026-12-07, after the first real orders: "zou je ook kunnen zorgen
+// dat je direct kan zien in het portaal wat de gegevens zijn dat in de
+// opgevraagde documenten staat"): the pdf of the Kadaster is shown under the
+// product, right after it is ordered and with the button "Bekijken" later.
+// The screen also says under which name the pdf stands in the dossier folder.
+//
 // `klaarzetten`: the products a colleague ticked in the window "Checks
 // uitvoeren". For those the question with the price stands open for every
 // parcel as soon as the colleague is logged in at the Kadaster. Nothing is
@@ -53,6 +60,9 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaar
   const [bezig, setBezig] = useState("")
   // What happened last, per product and object: an error, or the pdf to save.
   const [uitkomst, setUitkomst] = useState<Record<string, { fout?: string; regels?: string[]; pdfUrl?: string; bestandsnaam?: string }>>({})
+  // The pdf that is shown in the window, per product and object.
+  const [getoond, setGetoond] = useState<Record<string, string>>({})
+  const [ophalen, setOphalen] = useState("")
   const [koppelFout, setKoppelFout] = useState("")
   const [testAanduiding, setTestAanduiding] = useState(TEST_VOORBEELD)
   const urls = useRef<string[]>([])
@@ -192,6 +202,10 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaar
         }
         setUitkomst((u) => ({ ...u, [sleutel]: { pdfUrl, bestandsnaam: typeof body.bestandsnaam === "string" ? body.bestandsnaam : "kadaster.pdf" } }))
         void laadProducten()
+        // Delivered: show it at once. From the dossier when it is there, otherwise the copy the browser got.
+        const nieuw = body.product as { id?: unknown; bewaard?: unknown } | undefined
+        if (pdfUrl) setGetoond((g) => ({ ...g, [sleutel]: pdfUrl as string }))
+        else if (nieuw && typeof nieuw.id === "string" && nieuw.bewaard === true) void toon(nieuw.id, sleutel, true)
         return
       }
       if (body.code === "niet_gekoppeld") void laadKoppeling()
@@ -207,6 +221,30 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaar
       setUitkomst((u) => ({ ...u, [sleutel]: { fout: "Er kwam geen antwoord. Het is niet zeker of het product is geleverd. Sluit dit venster, open het opnieuw en kijk of het product er staat voordat u het opnieuw opvraagt." } }))
     } finally {
       setBezig("")
+    }
+  }
+
+  // Shows the pdf of a product in the window, or hides it again.
+  // `opnieuw`: fetch and show it whatever is shown now (a product was just delivered).
+  async function toon(productId: string, sleutel: string, opnieuw = false) {
+    if (getoond[sleutel] && !opnieuw) { setGetoond((g) => { const over = { ...g }; delete over[sleutel]; return over }); return }
+    if (ophalen && !opnieuw) return
+    setOphalen(sleutel)
+    try {
+      const res = await fetch(`/api/admin/aanvragen/${aanvraagId}/kadaster/product/${encodeURIComponent(productId)}`, { headers: await bearer() })
+      if (!res.ok) {
+        let body: Record<string, unknown> = {}
+        try { body = await res.json() } catch { /* handled below */ }
+        setUitkomst((u) => ({ ...u, [sleutel]: { ...u[sleutel], fout: typeof body.error === "string" ? body.error : "Het bestand ophalen is niet gelukt." } }))
+        return
+      }
+      const url = URL.createObjectURL(new Blob([await res.arrayBuffer()], { type: "application/pdf" }))
+      urls.current.push(url)
+      setGetoond((g) => ({ ...g, [sleutel]: url }))
+    } catch {
+      setUitkomst((u) => ({ ...u, [sleutel]: { ...u[sleutel], fout: "Het bestand ophalen is niet gelukt. Controleer de verbinding." } }))
+    } finally {
+      setOphalen("")
     }
   }
 
@@ -292,7 +330,8 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaar
                     <div className="min-w-0">
                       <p className="text-[12px] font-sans text-gray-500" data-gekocht>Opgevraagd op {dag(er.gekochtOp)}{er.doorNaam ? ` door ${er.doorNaam}` : ""}</p>
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mt-1.5">
-                        {er.bewaard && <button type="button" onClick={() => openen(er, sleutel)} className={KNOP}>Openen</button>}
+                        {er.bewaard && <button type="button" data-bekijken disabled={ophalen === sleutel} onClick={() => toon(er.id, sleutel)} className={KNOP}>{ophalen === sleutel ? "Wordt opgehaald..." : getoond[sleutel] ? "Verbergen" : "Bekijken"}</button>}
+                        {er.bewaard && <button type="button" onClick={() => openen(er, sleutel)} className={LINK}>In een nieuw tabblad</button>}
                         {!gevraagd && <button type="button" disabled={!!bezig} onClick={() => setVragen((v) => ({ ...v, [sleutel]: true }))} className={LINK}>Opnieuw opvragen</button>}
                       </div>
                     </div>
@@ -317,6 +356,19 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaar
                   </div>
                 )}
 
+                {er && er.bewaard && (
+                  <p className="text-[12px] font-sans text-gray-500 mt-1" data-in-dossier>
+                    Staat in de dossiermap van de aanvraag in SharePoint{er.bestandsnaam ? `, als "${er.bestandsnaam}"` : ""}.
+                  </p>
+                )}
+                {getoond[sleutel] && (
+                  <iframe
+                    data-pdf-weergave
+                    src={`${getoond[sleutel]}#view=FitH`}
+                    title={`${KIK_PRODUCTEN[product].naam} van ${rij.aanduiding}`}
+                    className="mt-2 w-full h-[70vh] min-h-[420px] rounded-lg border border-gray-200 bg-white"
+                  />
+                )}
                 {er && !er.bewaard && !u.pdfUrl && !test && (
                   <p className="text-[12px] font-sans text-gray-500 mt-1">Het pdf-bestand staat niet in het dossier van de aanvraag. U vindt het in Mijn Kadaster.</p>
                 )}

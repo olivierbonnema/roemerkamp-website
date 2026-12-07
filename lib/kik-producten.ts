@@ -106,6 +106,8 @@ export interface KikGekocht {
   ordernummer: string
   // false when the pdf could not be put in the dossier of the aanvraag.
   bewaard: boolean
+  // The name of the pdf in the dossier folder of the aanvraag in SharePoint.
+  bestandsnaam: string
   // How often this product was ordered for this object.
   aantal: number
   meldingen: string[]
