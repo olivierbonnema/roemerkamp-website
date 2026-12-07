@@ -501,6 +501,30 @@ export function sortLeningen<T extends Pick<Lening, "passeerDatum" | "createdAt"
     || a.id.localeCompare(b.id))
 }
 
+// Olivier, 2026-12-07: "De behandelingskosten zijn 1% van de hoofdsom met een
+// minimum van € 3.000,-. Voer dit door". The same rule the quote-mail starts
+// from (lib/generators/quote-generator.ts).
+export const BEHANDELINGSKOSTEN_PCT = 1
+export const BEHANDELINGSKOSTEN_MINIMUM = 3000
+
+/** The behandelingskosten the rule gives for a hoofdsom, null without a hoofdsom. */
+export function behandelingskostenVolgensRegel(hoofdsom: number): number | null {
+  return hoofdsom > 0 ? Math.max(Math.round((hoofdsom * BEHANDELINGSKOSTEN_PCT) / 100), BEHANDELINGSKOSTEN_MINIMUM) : null
+}
+
+/**
+ * The behandelingskosten of a loan: the amount on the row when there is one
+ * (from the quote-mail, the termsheet or typed), otherwise what the rule gives
+ * for its hoofdsom. `berekend` says it is the rule, `minimum` that the rule
+ * landed on the minimum. The rule is worked out when it is shown and not
+ * stored, so it follows the hoofdsom.
+ */
+export function behandelingskostenVan(l: { hoofdsom?: number; behandelingskosten?: number | null }): { bedrag: number | null; berekend: boolean; minimum: boolean } {
+  if (typeof l.behandelingskosten === "number") return { bedrag: l.behandelingskosten, berekend: false, minimum: false }
+  const bedrag = behandelingskostenVolgensRegel(l.hoofdsom || 0)
+  return { bedrag, berekend: bedrag !== null, minimum: bedrag === BEHANDELINGSKOSTEN_MINIMUM && (l.hoofdsom || 0) * BEHANDELINGSKOSTEN_PCT / 100 < BEHANDELINGSKOSTEN_MINIMUM }
+}
+
 export interface LeningTotals {
   aantal: number
   hoofdsom: number
@@ -509,8 +533,9 @@ export interface LeningTotals {
   // No tile shows these two any more since 2026-12-07; kept for whoever asks.
   nogTeFunden: number
   nogTeFundenAantal: number
-  // The behandelingskosten of the funded loans together, and how many of the
-  // funded loans have an amount filled in.
+  // The behandelingskosten of the funded loans together (behandelingskostenVan),
+  // and how many of the funded loans have an amount: all but those without a
+  // hoofdsom and without an amount of their own.
   behandelingskosten: number
   behandelingskostenAantal: number
 }
@@ -533,7 +558,7 @@ export function leningTotals(
   const aangevinkt = rows.filter((r) => r.gefund)
   const gefundeLeningen = [...aangevinkt, ...gefundeLijst]
   const gefund = gefundeLeningen.reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
-  const metKosten = gefundeLeningen.filter((r) => typeof r.behandelingskosten === "number")
+  const kosten = gefundeLeningen.map((r) => behandelingskostenVan(r).bedrag).filter((b): b is number => b !== null)
   // Still to fund: the loans with a termsheet whose money is not committed yet
   // (Olivier, 2026-12-07: "het tegeltje nog te funden moet alleen het bedrag
   // staan van de openstaande termsheets"). Before, it was every loan that was
@@ -542,14 +567,15 @@ export function leningTotals(
   return {
     aantal: rows.length, hoofdsom, gefund, gefundAantal: gefundeLeningen.length,
     nogTeFunden: open.reduce((sum, r) => sum + (r.hoofdsom || 0), 0), nogTeFundenAantal: open.length,
-    behandelingskosten: metKosten.reduce((sum, r) => sum + (r.behandelingskosten || 0), 0), behandelingskostenAantal: metKosten.length,
+    behandelingskosten: kosten.reduce((sum, b) => sum + b, 0), behandelingskostenAantal: kosten.length,
   }
 }
 
 /** Under the tile Behandelingskosten: of how many funded loans the amount is known. */
+// "ingevuld bij x van y" only shows for a funded loan that has no hoofdsom and no amount of its own.
 export function behandelingskostenTekst(t: Pick<LeningTotals, "gefundAantal" | "behandelingskostenAantal">): string {
   const leningen = (n: number) => `${n} gefunde ${n === 1 ? "lening" : "leningen"}`
-  return t.behandelingskostenAantal === t.gefundAantal ? leningen(t.gefundAantal) : `ingevuld bij ${t.behandelingskostenAantal} van ${leningen(t.gefundAantal)}`
+  return t.behandelingskostenAantal === t.gefundAantal ? leningen(t.gefundAantal) : `bekend bij ${t.behandelingskostenAantal} van ${leningen(t.gefundAantal)}`
 }
 
 /**

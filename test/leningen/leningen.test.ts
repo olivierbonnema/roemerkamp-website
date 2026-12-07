@@ -7,7 +7,7 @@
 // Fictitious names and amounts only.
 import {
   EMPTY_LENING, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, isIsoDatum, leningFase,
-  actueleCondities, afgevallenRedenTekst, behandelingskostenTekst, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
+  actueleCondities, afgevallenRedenTekst, behandelingskostenTekst, behandelingskostenVan, behandelingskostenVolgensRegel, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
   renteLeningnemer, renteNetto, sanitizeLening, schatPasseerdatum, sortLeningen,
 } from "../../lib/leningen"
 
@@ -120,7 +120,7 @@ eq("still to fund counts the termsheets that are not funded, not the quotes and 
     { hoofdsom: 2100000, gefund: false, termsheet: false },
     { hoofdsom: 300000, gefund: true, termsheet: false },
   ]),
-  { aantal: 5, hoofdsom: 3145000, gefund: 425000, gefundAantal: 2, nogTeFunden: 620000, nogTeFundenAantal: 2, behandelingskosten: 0, behandelingskostenAantal: 0 })
+  { aantal: 5, hoofdsom: 3145000, gefund: 425000, gefundAantal: 2, nogTeFunden: 620000, nogTeFundenAantal: 2, behandelingskosten: 6000, behandelingskostenAantal: 2 })
 eq("the list of a row that left the overview: what is stored, otherwise from why it was archived",
   [lijstVan({ lijst: "afgevallen" }), lijstVan({ lijst: "gefund", archiefReden: "afgewezen" }), lijstVan({ archiefReden: "afgewezen" }), lijstVan({ archiefReden: "verwijderd" }), lijstVan({}), lijstVan({ lijst: "iets anders" })],
   ["afgevallen", "gefund", "afgevallen", "afgevallen", "gefund", "gefund"])
@@ -137,14 +137,14 @@ eq("what the list shows as the reason: the colleague's words, otherwise why the 
   [afgevallenRedenTekst({ afgevallenReden: "Te hoge LTV", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "verwijderd" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "" })],
   ["Te hoge LTV", "Aanvraag afgewezen", "Aanvraag verwijderd", ""])
 eq("totals", leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }, { hoofdsom: 450000, gefund: true, termsheet: false }, { hoofdsom: 0, gefund: false, termsheet: false }]),
-  { aantal: 4, hoofdsom: 1750000, gefund: 1450000, gefundAantal: 2, nogTeFunden: 300000, nogTeFundenAantal: 1, behandelingskosten: 0, behandelingskostenAantal: 0 })
+  { aantal: 4, hoofdsom: 1750000, gefund: 1450000, gefundAantal: 2, nogTeFunden: 300000, nogTeFundenAantal: 1, behandelingskosten: 14500, behandelingskostenAantal: 2 })
 // Olivier, 2026-12-07: "het blok 'gefund' in het dashboard is niet gekoppeld aan de aanvragen die gefund zijn".
 eq("the tile Gefund also counts the loans in the list Gefund; the other amounts are of the overview alone",
   leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }], [{ hoofdsom: 250000 }, { hoofdsom: 0 }, { hoofdsom: 600000 }]),
-  { aantal: 2, hoofdsom: 1300000, gefund: 1850000, gefundAantal: 4, nogTeFunden: 300000, nogTeFundenAantal: 1, behandelingskosten: 0, behandelingskostenAantal: 0 })
+  { aantal: 2, hoofdsom: 1300000, gefund: 1850000, gefundAantal: 4, nogTeFunden: 300000, nogTeFundenAantal: 1, behandelingskosten: 19000, behandelingskostenAantal: 3 })
 eq("only the list Gefund, nothing ticked on the overview",
   leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: false }], [{ hoofdsom: 750000 }]),
-  { aantal: 1, hoofdsom: 300000, gefund: 750000, gefundAantal: 1, nogTeFunden: 0, nogTeFundenAantal: 0, behandelingskosten: 0, behandelingskostenAantal: 0 })
+  { aantal: 1, hoofdsom: 300000, gefund: 750000, gefundAantal: 1, nogTeFunden: 0, nogTeFundenAantal: 0, behandelingskosten: 7500, behandelingskostenAantal: 1 })
 
 /* ---------- order ---------- */
 eq("the nearest passeerdatum first, rows without a date last and oldest first",
@@ -261,9 +261,17 @@ eq("durations", [fmtDuur(36), fmtDuur(null)], ["36 mnd", ""])
     [{ hoofdsom: 300000, gefund: true, termsheet: true, behandelingskosten: 4500 }, { hoofdsom: 500000, gefund: false, termsheet: true, behandelingskosten: 9999 }],
     [{ hoofdsom: 250000, behandelingskosten: 3000 }, { hoofdsom: 600000, behandelingskosten: null }, { hoofdsom: 100000 }],
   )
-  eq("the behandelingskosten of the funded loans: the list Gefund and the ticked loans, not a loan that is not funded", [t.behandelingskosten, t.behandelingskostenAantal, t.gefundAantal], [7500, 2, 4])
-  eq("under the tile: how many of the funded loans have an amount", behandelingskostenTekst(t), "ingevuld bij 2 van 4 gefunde leningen")
-  eq("all filled in", [behandelingskostenTekst({ gefundAantal: 1, behandelingskostenAantal: 1 }), behandelingskostenTekst({ gefundAantal: 3, behandelingskostenAantal: 3 }), behandelingskostenTekst({ gefundAantal: 0, behandelingskostenAantal: 0 })], ["1 gefunde lening", "3 gefunde leningen", "0 gefunde leningen"])
+  // 4500 and 3000 are on the row; 600000 without an amount gives 1% = 6000; 100000 gives the minimum of 3000.
+  eq("the behandelingskosten of the funded loans: the list Gefund and the ticked loans, not a loan that is not funded; a loan without an amount follows the rule", [t.behandelingskosten, t.behandelingskostenAantal, t.gefundAantal], [16500, 4, 4])
+  eq("under the tile: the number of funded loans", behandelingskostenTekst(t), "4 gefunde leningen")
+  const zonder = leningTotals([], [{ hoofdsom: 0 }, { hoofdsom: 500000 }, { hoofdsom: 0, behandelingskosten: 2500 }])
+  eq("a funded loan without a hoofdsom and without an amount is not guessed at", [zonder.behandelingskosten, zonder.behandelingskostenAantal, behandelingskostenTekst(zonder)], [7500, 2, "bekend bij 2 van 3 gefunde leningen"])
+  // Olivier, 2026-12-07: "De behandelingskosten zijn 1% van de hoofdsom met een minimum van € 3.000,-. Voer dit door".
+  eq("the rule: 1% of the hoofdsom, at least 3000, nothing without a hoofdsom", [1000000, 450000, 300000, 299999, 100000, 1, 0, 425050].map(behandelingskostenVolgensRegel), [10000, 4500, 3000, 3000, 3000, 3000, null, 4251])
+  eq("an amount on the row goes before the rule, also when it is 0", [behandelingskostenVan({ hoofdsom: 1000000, behandelingskosten: 7500 }), behandelingskostenVan({ hoofdsom: 1000000, behandelingskosten: 0 })], [{ bedrag: 7500, berekend: false, minimum: false }, { bedrag: 0, berekend: false, minimum: false }])
+  eq("no amount on the row: the rule, and whether it is the minimum", [behandelingskostenVan({ hoofdsom: 1000000, behandelingskosten: null }), behandelingskostenVan({ hoofdsom: 200000 }), behandelingskostenVan({ hoofdsom: 300000 }), behandelingskostenVan({ hoofdsom: 0 })],
+    [{ bedrag: 10000, berekend: true, minimum: false }, { bedrag: 3000, berekend: true, minimum: true }, { bedrag: 3000, berekend: true, minimum: false }, { bedrag: null, berekend: false, minimum: false }])
+  eq("all known", [behandelingskostenTekst({ gefundAantal: 1, behandelingskostenAantal: 1 }), behandelingskostenTekst({ gefundAantal: 3, behandelingskostenAantal: 3 }), behandelingskostenTekst({ gefundAantal: 0, behandelingskostenAantal: 0 })], ["1 gefunde lening", "3 gefunde leningen", "0 gefunde leningen"])
   eq("an amount of 0 is an amount: it counts as filled in", leningTotals([], [{ hoofdsom: 1, behandelingskosten: 0 }]).behandelingskostenAantal, 1)
 }
 eq("the form: an amount, empty, and nonsense", [

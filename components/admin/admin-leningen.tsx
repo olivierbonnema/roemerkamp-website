@@ -5,7 +5,7 @@ import { Ban, Check, CircleCheck, Maximize2, Pencil, Plus, RotateCcw, Trash2 } f
 import { auth } from "@/lib/firebase"
 import {
   AANVRAAG_STATUS_OP_RIJ, AFGEVALLEN_REDEN_MAX, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN, LENING_LIJSTEN,
-  afgevallenRedenTekst, behandelingskostenTekst, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
+  afgevallenRedenTekst, behandelingskostenTekst, behandelingskostenVan, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
   type Lening, type LeningFase, type LeningLijst,
 } from "@/lib/leningen"
@@ -48,6 +48,13 @@ interface FormState {
 interface AanvraagKeuze { id: string; naam: string; ingediend: string | null; bedrag: number; status: string }
 
 const nl = (n: number | null) => (n === null ? "" : n.toLocaleString("nl-NL", { maximumFractionDigits: 3, useGrouping: false }))
+
+// The line under the name in the list Gefund: the amount, and where it comes from when it is the rule.
+function behandelingskostenRegel(l: Lening): string {
+  const { bedrag, berekend, minimum } = behandelingskostenVan(l)
+  if (bedrag === null) return "niet bekend, de hoofdsom ontbreekt"
+  return `${fmtBedrag(bedrag) || "€ 0"}${berekend ? (minimum ? " (het minimum)" : " (1% van de hoofdsom)") : ""}`
+}
 
 function formFrom(l: Lening | null): FormState {
   const s = l ?? EMPTY_LENING
@@ -466,7 +473,7 @@ export function AdminLeningen() {
         {l.opmerking && <span className="block text-[12px] text-gray-500 mt-0.5">{l.opmerking}</span>}
         {l.lijst === "gefund" && (
           <span data-behandelingskosten className="block text-[12px] text-gray-600 mt-0.5">
-            <span className="text-gray-400">Behandelingskosten:</span> {l.behandelingskosten === null ? "nog niet ingevuld" : fmtBedrag(l.behandelingskosten) || "€ 0"}
+            <span className="text-gray-400">Behandelingskosten:</span> {behandelingskostenRegel(l)}
           </span>
         )}
         {l.lijst === "afgevallen" && afgevallenRedenTekst(l) && (
@@ -736,7 +743,7 @@ export function AdminLeningen() {
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="col-span-2">
-                  <Field label="Behandelingskosten" hint="In euro. Komt uit de quote-mail of de termsheet als die er is.">
+                  <Field label="Behandelingskosten" hint="Leeg is 1% van de hoofdsom, minimaal € 3.000. Vul alleen een bedrag in als het daarvan afwijkt.">
                     <input value={form.behandelingskosten} onChange={(e) => set("behandelingskosten", e.target.value)} inputMode="decimal" className={INPUT} data-behandelingskosten-veld />
                   </Field>
                 </div>
