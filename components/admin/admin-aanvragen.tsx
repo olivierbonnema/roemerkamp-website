@@ -239,7 +239,7 @@ export function AdminAanvragen() {
   const [savingNote, setSavingNote] = useState(false)
   // Aanvragen that have a row on the dashboard of Beheer (lib/leningen.ts), and
   // whether that row is on the overview or in its archive.
-  const [opOverzicht, setOpOverzicht] = useState<Record<string, "actief" | "archief">>({})
+  const [opOverzicht, setOpOverzicht] = useState<Record<string, "actief" | "gefund" | "afgevallen">>({})
   const [addingLening, setAddingLening] = useState<string | null>(null)
   // The aanvraag whose rejection dialog is open (components/admin/afwijzen-dialog.tsx).
   const [afwijzen, setAfwijzen] = useState<Aanvraag | null>(null)
@@ -259,10 +259,10 @@ export function AdminAanvragen() {
       const res = await fetch("/api/admin/leningen", { headers: { Authorization: `Bearer ${token}` } })
       if (!res.ok) return
       const data = await res.json()
-      const map: Record<string, "actief" | "archief"> = {}
+      const map: Record<string, "actief" | "gefund" | "afgevallen"> = {}
       for (const l of (Array.isArray(data.leningen) ? data.leningen : [])) {
         if (typeof l?.aanvraagId !== "string" || !l.aanvraagId) continue
-        if (l.status === "actief" || !map[l.aanvraagId]) map[l.aanvraagId] = l.status === "archief" ? "archief" : "actief"
+        if (l.status === "actief" || !map[l.aanvraagId]) map[l.aanvraagId] = l.status !== "archief" ? "actief" : l.lijst === "afgevallen" ? "afgevallen" : "gefund"
       }
       setOpOverzicht(map)
     } catch {}
@@ -1141,7 +1141,7 @@ export function AdminAanvragen() {
                   className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1.5"
                 >
                   <Landmark size={12} />
-                  {opOverzicht[a.id] === "archief" ? "In archief leningen" : "Op leningenoverzicht"}
+                  {opOverzicht[a.id] === "gefund" ? "Lening gefund" : opOverzicht[a.id] === "afgevallen" ? "Lening afgevallen" : "Op leningenoverzicht"}
                 </a>
               ) : (
                 <button

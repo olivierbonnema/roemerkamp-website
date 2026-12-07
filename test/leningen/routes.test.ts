@@ -224,21 +224,41 @@ async function main() {
   /* ---------- to the archive and back ---------- */
   activity.length = 0
   r = await patch(L1, ADMIN, { status: "archief" })
-  ok("to the archive: accepted", r.status === 200 && stored(L1)?.status === "archief" && stored(L1)?.archivedAt instanceof Date)
+  ok("off the overview without a list (a page from before the lists): accepted, to Gefund", r.status === 200 && stored(L1)?.status === "archief" && stored(L1)?.lijst === "gefund" && stored(L1)?.archivedAt instanceof Date)
   ok("logged as archived, not as a change", logged("lening_archived").length === 1 && logged("lening_updated").length === 0)
   r = await patch(L1, ADMIN, { status: "archief" })
   ok("to the archive a second time changes and logs nothing more", r.status === 200 && logged("lening_archived").length === 1)
   all = await listed()
   ok("the list still has the row, marked as archive", all.find((l) => l.id === L1)?.status === "archief" && typeof all.find((l) => l.id === L1)?.archivedAt === "string")
+  ok("and says it stands in the list Gefund", all.find((l) => l.id === L1)?.lijst === "gefund" && all.find((l) => l.id === L2)?.lijst === "")
+
+  // The two lists (Olivier, 2026-12-07): Gefund and Afgevallen.
+  const toen = stored(L1)?.archivedAt
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen" })
+  ok("from Gefund to Afgevallen: accepted, the date it left the overview stays", r.status === 200 && stored(L1)?.lijst === "afgevallen" && stored(L1)?.status === "archief" && stored(L1)?.archivedAt === toen)
+  ok("logged with the list", logged("lening_archived").length === 2 && (logged("lening_archived")[1].details as Record<string, unknown>).lijst === "afgevallen")
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "afgevallen" })
+  ok("to the same list again changes and logs nothing more", r.status === 200 && logged("lening_archived").length === 2)
+  r = await patch(L1, ADMIN, { status: "archief" })
+  ok("off the overview without a list leaves a row that already left where it is", r.status === 200 && stored(L1)?.lijst === "afgevallen" && logged("lening_archived").length === 2)
+  r = await patch(L1, ADMIN, { status: "archief", lijst: "gefund" })
+  ok("and back to Gefund", r.status === 200 && stored(L1)?.lijst === "gefund")
+  for (const [label, body] of [["a list that does not exist", { status: "archief", lijst: "weg" }], ["a list without leaving the overview", { lijst: "gefund" }], ["a list with status actief", { status: "actief", lijst: "gefund" }], ["a list that is no text", { status: "archief", lijst: 5 }]] as const) {
+    r = await patch(L2, ADMIN, body)
+    ok(`${label}: 400`, r.status === 400 && stored(L2)?.status === "actief" && !("lijst" in (stored(L2) || {})))
+  }
+  r = await patch(L2, ADVISER, { status: "archief", lijst: "afgevallen" })
+  ok("an adviser cannot move a row to a list", r.status === 401 && stored(L2)?.status === "actief")
+  activity.length = 0
 
   r = await patch(L1, ADMIN, { status: "actief" })
-  ok("back on the overview: archive date gone, the rest as it was", r.status === 200 && stored(L1)?.status === "actief" && !("archivedAt" in (stored(L1) || {})) && stored(L1)?.passeerDatum === "2026-12-01" && stored(L1)?.brutoRente === null)
+  ok("back on the overview: archive date and list gone, the rest as it was", r.status === 200 && stored(L1)?.status === "actief" && !("archivedAt" in (stored(L1) || {})) && !("lijst" in (stored(L1) || {})) && stored(L1)?.passeerDatum === "2026-12-01" && stored(L1)?.brutoRente === null)
   ok("logged as restored", logged("lening_restored").length === 1)
 
   r = await patch(L3, ADMIN, { status: "archief" })
   r = await post(ADMIN, { aanvraagId: "A1" })
   j = await r.json()
-  ok("an aanvraag whose row is in the archive: 409 that says so", r.status === 409 && j.error === "Deze aanvraag staat al in het archief van het leningenoverzicht.")
+  ok("an aanvraag whose row is in the archive: 409 that says so", r.status === 409 && j.error === "Deze aanvraag staat al bij Gefund of Afgevallen op het leningenoverzicht.")
 
   /* ---------- removing ---------- */
   activity.length = 0
@@ -246,7 +266,7 @@ async function main() {
   ok("removing a row that does not exist: 404", r.status === 404)
   r = await del(L2, ADMIN)
   j = await r.json()
-  ok("a row on the overview cannot be removed", r.status === 400 && j.error === "Zet de lening eerst in het archief." && stored(L2) !== undefined)
+  ok("a row on the overview cannot be removed", r.status === 400 && j.error === "Zet de lening eerst bij Gefund of Afgevallen." && stored(L2) !== undefined)
   r = await del(L3, ADMIN)
   ok("a row in the archive can be removed", r.status === 200 && stored(L3) === undefined)
   ok("logged, with the name", logged("lening_deleted").length === 1 && logged("lening_deleted")[0].details?.project === "Jan Voorbeeld")

@@ -14,9 +14,9 @@
 //   the termsheet is removed  -> tick Termsheet off, when it was the
 //                                last one of the aanvraag              (admin/documents/[id])
 //   the status changes        -> the status on the row                 (admin/aanvragen/[id], afwijzen)
-//   the aanvraag is rejected  -> the row goes to the archive; it comes
-//                                back when the status is changed again
-//   the aanvraag is removed   -> the row goes to the archive           (admin/aanvragen/[id])
+//   the aanvraag is rejected  -> the row goes to the list "Afgevallen"; it
+//                                comes back when the status is changed again
+//   the aanvraag is removed   -> the row goes to the list "Afgevallen" (admin/aanvragen/[id])
 //
 // The other way round nothing happens: a change on the overview never touches
 // an aanvraag. A field that is typed on the overview stays until the next
@@ -241,6 +241,7 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
       let verplaatst: "lening_archived" | "lening_restored" | null = null
       if (status === "afgewezen" && actief) {
         update.status = "archief"
+        update.lijst = "afgevallen"
         update.archivedAt = FieldValue.serverTimestamp()
         update.archiefReden = ARCHIEF_AFGEWEZEN
         verplaatst = "lening_archived"
@@ -248,6 +249,7 @@ export function leningNaStatus(aanvraagId: string, status: string, wie: Wie): Pr
         update.status = "actief"
         update.archivedAt = FieldValue.delete()
         update.archiefReden = FieldValue.delete()
+        if (nu.lijst !== undefined) update.lijst = FieldValue.delete()
         verplaatst = "lening_restored"
       }
       if (Object.keys(update).length === 0) continue
@@ -270,6 +272,7 @@ export function leningNaVerwijderen(aanvraagId: string, wie: Wie): Promise<void>
       const actief = nu.status !== "archief"
       if (actief) {
         update.status = "archief"
+        update.lijst = "afgevallen"
         update.archivedAt = FieldValue.serverTimestamp()
         update.archiefReden = ARCHIEF_VERWIJDERD
       }

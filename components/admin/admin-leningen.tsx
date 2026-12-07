@@ -1,13 +1,13 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { Archive, Check, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
+import { Ban, Check, CircleCheck, Maximize2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
 import {
-  AANVRAAG_STATUS_OP_RIJ, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN,
+  AANVRAAG_STATUS_OP_RIJ, ADMINISTRATIEKOSTEN_PCT_PER_MAAND, BEHEERVERGOEDING_PCT_PER_MAAND, EMPTY_LENING, LENING_FASEN, LENING_LIJSTEN,
   dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase, leningTotals, parsePct,
   passeerIsSchatting, renteLeningnemer, renteNetto, sortLeningen,
-  type Lening, type LeningFase, type LeningStatus,
+  type Lening, type LeningFase, type LeningLijst,
 } from "@/lib/leningen"
 import { LeningenScherm } from "./leningen-scherm"
 
@@ -17,6 +17,10 @@ import { LeningenScherm } from "./leningen-scherm"
 // A row that belongs to an aanvraag follows it by itself (lib/lening-sync.ts)
 // and shows its status, the office and who submitted it. A row that was typed
 // by hand can be linked to an aanvraag in its form.
+// A row that leaves the overview goes to one of two lists, each a tab of its
+// own: "Gefund" for a loan that went through, "Afgevallen" for one that did
+// not (Olivier, 2026-12-07). Every row on the overview has three small buttons
+// at its right end: change, to Gefund, to Afgevallen.
 // How it works: lib/leningen.ts. The button "Volledig scherm" shows the loans
 // alone, for the television in the office: leningen-scherm.tsx.
 
@@ -198,7 +202,7 @@ export function AdminLeningen() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
   const [error, setError] = useState("")
-  const [tab, setTab] = useState<LeningStatus>("actief")
+  const [tab, setTab] = useState<"actief" | LeningLijst>("actief")
   // null = closed, "new" = a new row, otherwise the id of the row being changed.
   const [editing, setEditing] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(formFrom(null))
@@ -336,9 +340,16 @@ export function AdminLeningen() {
 
   const today = todayIso()
   const active = sortLeningen(leningen.filter((l) => l.status === "actief"))
-  const archive = leningen
-    .filter((l) => l.status === "archief")
+  // The rows that left the overview, per list, the last one on top.
+  const vanLijst = (lijst: LeningLijst) => leningen
+    .filter((l) => l.status === "archief" && (l.lijst || "gefund") === lijst)
     .sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")))
+  const lijsten: Record<LeningLijst, Lening[]> = { gefund: vanLijst("gefund"), afgevallen: vanLijst("afgevallen") }
+  const tabs: { id: "actief" | LeningLijst; label: string; n: number }[] = [
+    { id: "actief", label: "Overzicht", n: active.length },
+    ...LENING_LIJSTEN.map((lijst) => ({ id: lijst.id, label: lijst.label, n: lijsten[lijst.id].length })),
+  ]
+  const naarLijst = (l: Lening, lijst: LeningLijst) => act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief", lijst }))
   const totals = leningTotals(active)
   const perFase = faseTotals(active)
 
@@ -461,8 +472,11 @@ export function AdminLeningen() {
             <button onClick={() => openForm(l)} aria-label={`${l.project} bewerken`} title="Bewerken" className={ICON_BTN}>
               <Pencil size={14} />
             </button>
-            <button onClick={() => act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief" }))} disabled={!!busy} aria-label={`${l.project} is gepasseerd, naar het archief`} title="Gepasseerd, naar het archief" className={ICON_BTN}>
-              <Archive size={14} />
+            <button onClick={() => naarLijst(l, "gefund")} disabled={!!busy} aria-label={`${l.project} is gefund, naar de lijst Gefund`} title="Gefund: naar de lijst Gefund" className={`${ICON_BTN} hover:!text-emerald-700`}>
+              <CircleCheck size={14} />
+            </button>
+            <button onClick={() => naarLijst(l, "afgevallen")} disabled={!!busy} aria-label={`${l.project} is afgevallen, naar de lijst Afgevallen`} title="Afgevallen of afgewezen: naar de lijst Afgevallen" className={`${ICON_BTN} hover:!text-red-600`}>
+              <Ban size={14} />
             </button>
           </span>
         ) : (
@@ -470,6 +484,15 @@ export function AdminLeningen() {
             <button onClick={() => act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "actief" }))} disabled={!!busy} aria-label={`${l.project} terug naar het overzicht`} title="Terug naar het overzicht" className={ICON_BTN}>
               <RotateCcw size={14} />
             </button>
+            {l.lijst === "afgevallen" ? (
+              <button onClick={() => naarLijst(l, "gefund")} disabled={!!busy} aria-label={`${l.project} naar de lijst Gefund`} title="Naar de lijst Gefund" className={`${ICON_BTN} hover:!text-emerald-700`}>
+                <CircleCheck size={14} />
+              </button>
+            ) : (
+              <button onClick={() => naarLijst(l, "afgevallen")} disabled={!!busy} aria-label={`${l.project} naar de lijst Afgevallen`} title="Naar de lijst Afgevallen" className={`${ICON_BTN} hover:!text-red-600`}>
+                <Ban size={14} />
+              </button>
+            )}
             <button onClick={() => setConfirmDelete(l.id)} disabled={!!busy} aria-label={`${l.project} verwijderen`} title="Verwijderen" className={`${ICON_BTN} hover:!text-red-600`}>
               <Trash2 size={14} />
             </button>
@@ -494,11 +517,11 @@ export function AdminLeningen() {
         <Total label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
         <Total label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
         <Total label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(active.filter((l) => l.gefund).length)} />
-        <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={leningenTekst(active.filter((l) => !l.gefund).length)} />
+        <Total label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-5">
-        {([["actief", "Overzicht", active.length], ["archief", "Archief", archive.length]] as const).map(([id, label, n]) => (
+        {tabs.map(({ id, label, n }) => (
           <button
             key={id}
             onClick={() => { setTab(id); setConfirmDelete(null); setError("") }}
@@ -545,7 +568,7 @@ export function AdminLeningen() {
                   <p className="px-5 pb-4 text-[13px] font-sans text-gray-400">{fase.leeg}</p>
                 ) : (
                   <table className="w-full min-w-[1100px] table-fixed border-collapse">
-                    <Cols actions="w-[72px]" />
+                    <Cols actions="w-[112px]" />
                     {head("Passeerdatum")}
                     <tbody>{rows.map(row)}</tbody>
                   </table>
@@ -554,23 +577,23 @@ export function AdminLeningen() {
             )
           })}
           <p className="text-[12px] text-gray-400 font-sans max-w-3xl leading-relaxed">
-            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar het archief.
+            Een nieuwe aanvraag uit het portaal komt vanzelf onder Recent ontvangen. Wordt daar een quote-mail of een termsheet voor opgeslagen, dan gaat het vinkje aan en neemt de regel het bedrag, de rente en de looptijd over. Een afgewezen aanvraag gaat naar de lijst Afgevallen.
             Een lening staat in de fase van de verste stap die is aangevinkt: Termsheet gaat voor Quote. Binnen een fase staat de eerste passeerdatum bovenaan.
             Alleen de bruto rente wordt ingevuld. De leningnemer betaalt daar {nl(ADMINISTRATIEKOSTEN_PCT_PER_MAAND)}% administratiekosten per maand bovenop,
-            voor de investeerder gaat er {nl(BEHEERVERGOEDING_PCT_PER_MAAND)}% per maand af. Het potlood opent een regel, het archiefdoosje zet een gepasseerde lening in het archief.
+            voor de investeerder gaat er {nl(BEHEERVERGOEDING_PCT_PER_MAAND)}% per maand af. Rechts op elke regel staan drie knoppen: het potlood opent de regel, het vinkje zet een lening die is gefund bij Gefund, het rondje met de streep zet een lening die niet doorgaat bij Afgevallen.
           </p>
         </div>
       )}
 
-      {tab === "archief" && (
-        archive.length === 0 ? (
-          <p className="text-gray-400 font-sans text-sm py-10">Het archief is leeg. Een lening komt hier als hij bij de notaris is gepasseerd.</p>
+      {tab !== "actief" && (
+        lijsten[tab].length === 0 ? (
+          <p className="text-gray-400 font-sans text-sm py-10">{LENING_LIJSTEN.find((lijst) => lijst.id === tab)?.leeg}</p>
         ) : (
-          <div className="relative border border-gray-200 rounded-xl bg-white overflow-x-auto">
+          <div data-lijst={tab} className="relative border border-gray-200 rounded-xl bg-white overflow-x-auto">
             <table className="w-full min-w-[1100px] table-fixed border-collapse">
-              <Cols actions="w-[72px]" />
+              <Cols actions="w-[112px]" />
               {head("Passeerdatum")}
-              <tbody>{archive.map(row)}</tbody>
+              <tbody>{lijsten[tab].map(row)}</tbody>
             </table>
           </div>
         )
@@ -583,7 +606,7 @@ export function AdminLeningen() {
           <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => { if (!busy) setConfirmDelete(null) }}>
             <div role="dialog" aria-modal="true" aria-labelledby="lening-delete-title" className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
               <h3 id="lening-delete-title" className="font-serif text-xl text-[#1E3A5F] mb-2">Voorgoed verwijderen?</h3>
-              <p className="text-sm font-sans text-gray-600">{l.project} verdwijnt uit het archief. Dit kan niet ongedaan worden gemaakt.</p>
+              <p className="text-sm font-sans text-gray-600">{l.project} verdwijnt uit de lijst {l.lijst === "afgevallen" ? "Afgevallen" : "Gefund"}. Dit kan niet ongedaan worden gemaakt.</p>
               <div className="flex justify-end gap-2 mt-6">
                 <button onClick={() => setConfirmDelete(null)} disabled={!!busy} className="px-4 py-2 text-[13px] font-medium font-sans rounded-full border border-gray-200 text-gray-600 hover:border-gray-400 disabled:opacity-50">
                   Nee
@@ -673,20 +696,25 @@ export function AdminLeningen() {
               {formError && <p role="alert" className="text-red-600 text-sm font-sans">{formError}</p>}
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 {editing !== "new" && (
-                  <button
-                    type="button"
-                    disabled={saving || !!busy}
-                    onClick={() => {
-                      const l = leningen.find((r) => r.id === editing)
-                      if (!l) return
-                      setEditing(null)
-                      act(l, () => api("PATCH", `/api/admin/leningen/${l.id}`, { status: "archief" }))
-                    }}
-                    className="mr-auto px-4 py-2 text-[13px] font-medium font-sans rounded-full border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
-                  >
-                    <Archive size={14} />
-                    Gepasseerd, naar archief
-                  </button>
+                  <span className="mr-auto inline-flex flex-wrap gap-2">
+                    {([["gefund", "Naar Gefund", CircleCheck], ["afgevallen", "Naar Afgevallen", Ban]] as const).map(([lijst, label, Icon]) => (
+                      <button
+                        key={lijst}
+                        type="button"
+                        disabled={saving || !!busy}
+                        onClick={() => {
+                          const l = leningen.find((r) => r.id === editing)
+                          if (!l) return
+                          setEditing(null)
+                          naarLijst(l, lijst)
+                        }}
+                        className="px-4 py-2 text-[13px] font-medium font-sans rounded-full border border-gray-200 text-gray-600 hover:border-[#1E3A5F] hover:text-[#1E3A5F] transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+                      >
+                        <Icon size={14} />
+                        {label}
+                      </button>
+                    ))}
+                  </span>
                 )}
                 <button type="button" onClick={() => setEditing(null)} disabled={saving} className="px-4 py-2 text-[13px] font-medium font-sans rounded-full border border-gray-200 text-gray-600 hover:border-gray-400 disabled:opacity-50">
                   Annuleren
