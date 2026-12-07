@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
-import { bagPand, MAX_PERCELEN, onderpandenVan, zoekAdressen, zoekPerceel, zoekterm, type KadasterPerceel } from "@/lib/kadaster"
+import { bagPand, isAppartementsrechtId, MAX_PERCELEN, onderpandenVan, zoekAdressen, zoekPerceel, zoekterm, type KadasterPerceel } from "@/lib/kadaster"
 
 // Admin-only: what the Kadaster knows about an onderpand of an aanvraag (the
 // address as registered, the kadastrale aanduiding, the building). See
@@ -87,7 +87,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       // A parcel the Locatieserver names but cannot describe is still shown, by its identification.
       percelen: ids.map((pid, n): KadasterPerceel => percelen[n] ?? {
         identificatie: pid, aanduiding: pid.replace(/-/g, " "), aanduidingCode: pid.replace(/-/g, " "), gemeente: "", gemeentecode: "", sectie: "",
-        perceelnummer: null, appartementsindex: null, grootte: null, soort: pid.includes("-A-") ? "appartementsrecht" : "perceel",
+        perceelnummer: null, appartementsindex: null, grootte: null, soort: isAppartementsrechtId(pid) ? "appartementsrecht" : "perceel",
       }),
       bag,
     })

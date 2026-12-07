@@ -110,7 +110,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
     const q = u.searchParams.get("q") || ""
     if (u.searchParams.get("fq") === "type:adres") return json(200, { response: { docs: pdokAdressen } })
     const m = q.match(/^kadastrale_aanduiding:"(.+)"$/)
-    return json(200, { response: { docs: m && pdokPercelen[m[1]] ? [pdokPercelen[m[1]]] : [] } })
+    // As the real service: a search for parcels does not give an apartment right, and the other way round.
+    const doc = m ? pdokPercelen[m[1]] : undefined
+    return json(200, { response: { docs: doc && u.searchParams.get("fq") === `type:${doc.type}` ? [doc] : [] } })
   }
   // SharePoint: the stand-in of the harness, plus the content of a file.
   if (u.host === "graph.microsoft.com") {
