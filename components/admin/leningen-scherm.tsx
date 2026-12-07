@@ -31,9 +31,13 @@ import {
 // text is cut off, whatever letters the computer draws with: the screen uses
 // the letters of the computer it runs on, and those differ in width (found on
 // 2026-12-07: "24 mnd" and "18 dec 2026" were cut off on a Mac). Only the name
-// of the project gives way, with dots, when a row is too full. Nothing can be clicked except the
-// cross. The data, the reading every minute and the full screen of the browser
-// are in admin-leningen.tsx.
+// of the project gives way, with dots, when a row is too full.
+//
+// What can be clicked: the cross, and the four marks of a row (Olivier,
+// 2026-12-07: "Zorg dat de knoppen werken in full screen", and asked which:
+// the ticks). A click on a mark sets or clears that step, as the tick on the
+// dashboard does. The data, saving a tick, the reading every minute and the
+// full screen of the browser are in admin-leningen.tsx.
 //
 // Size: the view is drawn 1440 px wide and scaled to the width of the window,
 // so it fills a television and a laptop alike and the rows keep their size.
@@ -92,13 +96,28 @@ function datum(d: Date) {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
-function Stap({ ja, label }: { ja: boolean; label: string }) {
-  return ja ? (
-    <span role="img" aria-label={`${label}: ja`} className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-full bg-[#1E3A5F] text-white align-middle">
-      <Check size={12} strokeWidth={3} />
-    </span>
-  ) : (
-    <span role="img" aria-label={`${label}: nee`} className="inline-block w-[18px] h-[18px] rounded-full border border-gray-200 align-middle" />
+// One step of a loan: a filled mark when it is done, an open ring when not.
+// It is a tick box that looks like the mark: a click sets or clears the step.
+// The button is larger than the mark, so it is easy to hit on a large screen.
+function Stap({ ja, label, project, onClick }: { ja: boolean; label: string; project: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={ja}
+      aria-label={`${label}: ${project}`}
+      title={ja ? `${label} uitzetten` : `${label} aanzetten`}
+      onClick={onClick}
+      className="group inline-flex items-center justify-center w-8 h-8 -my-[7px] rounded-full align-middle cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A5F]/40"
+    >
+      {ja ? (
+        <span className="inline-flex items-center justify-center w-[18px] h-[18px] rounded-full bg-[#1E3A5F] text-white group-hover:bg-[#2b4f7f] transition-colors">
+          <Check size={12} strokeWidth={3} />
+        </span>
+      ) : (
+        <span className="inline-block w-[18px] h-[18px] rounded-full border border-gray-200 group-hover:border-[#1E3A5F] transition-colors" />
+      )}
+    </button>
   )
 }
 
@@ -115,13 +134,17 @@ function Totaal({ label, value, sub, fase }: { label: string; value: string; sub
   )
 }
 
-export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, onClose }: {
+export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, fout, onToggle, onClose }: {
   /** The loans of the overview (not the archive), already in order. */
   leningen: Lening[]
   perFase: Record<LeningFase, { aantal: number; hoofdsom: number }>
   totals: { aantal: number; hoofdsom: number; gefund: number; nogTeFunden: number; nogTeFundenAantal: number }
   today: string
   bijgewerkt: Date | null
+  /** What went wrong with the last tick, "" when nothing did. */
+  fout: string
+  /** Sets or clears a step of a loan. */
+  onToggle: (l: Lening, key: "quote" | "termsheet" | "betaald" | "gefund") => void
   onClose: () => void
 }) {
   const outer = useRef<HTMLDivElement>(null)
@@ -148,15 +171,16 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
     return (
       <div key={l.id} role="row" data-lening={l.id} className={`${SUBGRID} items-center border-b border-gray-100 last:border-b-0`}>
         <div role="cell" data-kolom="project" className={`${TD} pl-6 min-w-0 flex items-baseline`}>
-          {/* Not bold and half see-through on purpose (Olivier, 2026-12-07): the screen hangs
-              in the office, and a name must not be readable from across the room. */}
-          <span data-naam className="min-w-0 overflow-hidden text-ellipsis font-normal text-gray-900/45">{l.project}</span>
+          {/* Not bold and see-through on purpose (Olivier, 2026-12-07): the screen hangs in the
+              office, and a name must not be readable from across the room. First at 45%, then
+              "nog 20% lichter": 36%. */}
+          <span data-naam className="min-w-0 overflow-hidden text-ellipsis font-normal text-gray-900/[0.36]">{l.project}</span>
           {/* Width 0 and growing: the remark takes the room that is left and asks for none. */}
           {l.opmerking && <span data-opmerking className="w-0 grow min-w-0 overflow-hidden text-ellipsis ml-2.5 text-[13px] text-gray-500">{l.opmerking}</span>}
         </div>
         <div role="cell" className={`${TD} text-right tabular-nums font-semibold text-[#1E3A5F]`}>{fmtBedrag(l.hoofdsom) || GEEN}</div>
         {STAPPEN.map((s) => (
-          <div role="cell" key={s.key} className={`${TD} !px-2 text-center`}><Stap ja={l[s.key]} label={s.label} /></div>
+          <div role="cell" key={s.key} className={`${TD} !px-2 text-center`}><Stap ja={l[s.key]} label={s.label} project={l.project} onClick={() => onToggle(l, s.key)} /></div>
         ))}
         <div role="cell" className={`${TD} text-right tabular-nums`}>{fmtPct(renteLeningnemer(l.brutoRente)) || GEEN}</div>
         <div role="cell" className={`${TD} text-right tabular-nums`}>{fmtPct(l.brutoRente) || GEEN}</div>
@@ -195,6 +219,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, o
           </header>
 
           <div className="px-10 pt-5 pb-6">
+            {fout && <p role="alert" className="mb-4 px-5 py-3 rounded-xl border border-red-200 bg-red-50 text-[14px] font-sans text-red-700">{fout}</p>}
             <div className="grid grid-cols-6 divide-x divide-gray-200 border border-gray-200 rounded-xl bg-white">
               <Totaal label="Aanvragen ingediend" value={fmtBedragKort(perFase.ontvangen.hoofdsom)} sub={leningenTekst(perFase.ontvangen.aantal)} fase="ontvangen" />
               <Totaal label="Uitstaande quotes" value={fmtBedragKort(perFase.quote.hoofdsom)} sub={leningenTekst(perFase.quote.aantal)} fase="quote" />
