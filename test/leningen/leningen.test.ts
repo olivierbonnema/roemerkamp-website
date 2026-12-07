@@ -7,7 +7,7 @@
 // Fictitious names and amounts only.
 import {
   EMPTY_LENING, dagenTot, faseTotals, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, isIsoDatum, leningFase,
-  actueleCondities, afgevallenRedenTekst, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
+  actueleCondities, afgevallenRedenTekst, behandelingskostenTekst, lijstVan, leningFromAanvraag, leningFromStored, leningTotals, leningVeldenUitQuote, leningVeldenUitTermsheet, parseBedrag, parseDuur, parsePct, passeerIsSchatting, waardeUitQuote,
   renteLeningnemer, renteNetto, sanitizeLening, schatPasseerdatum, sortLeningen,
 } from "../../lib/leningen"
 
@@ -110,7 +110,7 @@ eq("a date in words", [fmtDatum("2026-12-01"), fmtDatum("2027-01-31"), fmtDatum(
 eq("days until", [dagenTot("2026-12-01", "2026-11-26"), dagenTot("2026-11-26", "2026-11-26"), dagenTot("2026-11-20", "2026-11-26"), dagenTot("2027-01-31", "2026-11-26"), dagenTot("", "2026-11-26")], [5, 0, -6, 66, null])
 eq("days until, in words", [fmtDagenTot(5), fmtDagenTot(1), fmtDagenTot(0), fmtDagenTot(-1), fmtDagenTot(-6), fmtDagenTot(null)], ["over 5 dagen", "morgen", "vandaag", "gisteren", "6 dagen geleden", ""])
 
-eq("totals of an empty list", leningTotals([]), { aantal: 0, hoofdsom: 0, gefund: 0, gefundAantal: 0, nogTeFunden: 0, nogTeFundenAantal: 0 })
+eq("totals of an empty list", leningTotals([]), { aantal: 0, hoofdsom: 0, gefund: 0, gefundAantal: 0, nogTeFunden: 0, nogTeFundenAantal: 0, behandelingskosten: 0, behandelingskostenAantal: 0 })
 // Still to fund: only the loans with a termsheet whose money is not committed.
 eq("still to fund counts the termsheets that are not funded, not the quotes and the new aanvragen",
   leningTotals([
@@ -120,7 +120,7 @@ eq("still to fund counts the termsheets that are not funded, not the quotes and 
     { hoofdsom: 2100000, gefund: false, termsheet: false },
     { hoofdsom: 300000, gefund: true, termsheet: false },
   ]),
-  { aantal: 5, hoofdsom: 3145000, gefund: 425000, gefundAantal: 2, nogTeFunden: 620000, nogTeFundenAantal: 2 })
+  { aantal: 5, hoofdsom: 3145000, gefund: 425000, gefundAantal: 2, nogTeFunden: 620000, nogTeFundenAantal: 2, behandelingskosten: 0, behandelingskostenAantal: 0 })
 eq("the list of a row that left the overview: what is stored, otherwise from why it was archived",
   [lijstVan({ lijst: "afgevallen" }), lijstVan({ lijst: "gefund", archiefReden: "afgewezen" }), lijstVan({ archiefReden: "afgewezen" }), lijstVan({ archiefReden: "verwijderd" }), lijstVan({}), lijstVan({ lijst: "iets anders" })],
   ["afgevallen", "gefund", "afgevallen", "afgevallen", "gefund", "gefund"])
@@ -137,14 +137,14 @@ eq("what the list shows as the reason: the colleague's words, otherwise why the 
   [afgevallenRedenTekst({ afgevallenReden: "Te hoge LTV", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "afgewezen" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "verwijderd" }), afgevallenRedenTekst({ afgevallenReden: "", archiefReden: "" })],
   ["Te hoge LTV", "Aanvraag afgewezen", "Aanvraag verwijderd", ""])
 eq("totals", leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }, { hoofdsom: 450000, gefund: true, termsheet: false }, { hoofdsom: 0, gefund: false, termsheet: false }]),
-  { aantal: 4, hoofdsom: 1750000, gefund: 1450000, gefundAantal: 2, nogTeFunden: 300000, nogTeFundenAantal: 1 })
+  { aantal: 4, hoofdsom: 1750000, gefund: 1450000, gefundAantal: 2, nogTeFunden: 300000, nogTeFundenAantal: 1, behandelingskosten: 0, behandelingskostenAantal: 0 })
 // Olivier, 2026-12-07: "het blok 'gefund' in het dashboard is niet gekoppeld aan de aanvragen die gefund zijn".
 eq("the tile Gefund also counts the loans in the list Gefund; the other amounts are of the overview alone",
   leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: true }, { hoofdsom: 1000000, gefund: true, termsheet: true }], [{ hoofdsom: 250000 }, { hoofdsom: 0 }, { hoofdsom: 600000 }]),
-  { aantal: 2, hoofdsom: 1300000, gefund: 1850000, gefundAantal: 4, nogTeFunden: 300000, nogTeFundenAantal: 1 })
+  { aantal: 2, hoofdsom: 1300000, gefund: 1850000, gefundAantal: 4, nogTeFunden: 300000, nogTeFundenAantal: 1, behandelingskosten: 0, behandelingskostenAantal: 0 })
 eq("only the list Gefund, nothing ticked on the overview",
   leningTotals([{ hoofdsom: 300000, gefund: false, termsheet: false }], [{ hoofdsom: 750000 }]),
-  { aantal: 1, hoofdsom: 300000, gefund: 750000, gefundAantal: 1, nogTeFunden: 0, nogTeFundenAantal: 0 })
+  { aantal: 1, hoofdsom: 300000, gefund: 750000, gefundAantal: 1, nogTeFunden: 0, nogTeFundenAantal: 0, behandelingskosten: 0, behandelingskostenAantal: 0 })
 
 /* ---------- order ---------- */
 eq("the nearest passeerdatum first, rows without a date last and oldest first",
@@ -251,6 +251,42 @@ eq("no amount is empty", fmtBedrag(0), "")
 eq("short amounts", [fmtBedragKort(300000), fmtBedragKort(1100000), fmtBedragKort(2100000), fmtBedragKort(0), fmtBedragKort(950)], ["€ 300k", "€ 1,1 mln", "€ 2,1 mln", "€ 0", "€ 950"])
 eq("percentages with two decimals", [fmtPct(6.5), fmtPct(7), fmtPct(6.75), fmtPct(7.125), fmtPct(null)], ["6,50%", "7,00%", "6,75%", "7,125%", ""])
 eq("durations", [fmtDuur(36), fmtDuur(null)], ["36 mnd", ""])
+
+/* ---------- behandelingskosten ---------- */
+// Olivier, 2026-12-07: "maak in het dashboard van 'nog te funden' een kader met
+// de behandelingskosten van alle gefundde leningen". Asked where the amount
+// comes from: the quote or the termsheet.
+{
+  const t = leningTotals(
+    [{ hoofdsom: 300000, gefund: true, termsheet: true, behandelingskosten: 4500 }, { hoofdsom: 500000, gefund: false, termsheet: true, behandelingskosten: 9999 }],
+    [{ hoofdsom: 250000, behandelingskosten: 3000 }, { hoofdsom: 600000, behandelingskosten: null }, { hoofdsom: 100000 }],
+  )
+  eq("the behandelingskosten of the funded loans: the list Gefund and the ticked loans, not a loan that is not funded", [t.behandelingskosten, t.behandelingskostenAantal, t.gefundAantal], [7500, 2, 4])
+  eq("under the tile: how many of the funded loans have an amount", behandelingskostenTekst(t), "ingevuld bij 2 van 4 gefunde leningen")
+  eq("all filled in", [behandelingskostenTekst({ gefundAantal: 1, behandelingskostenAantal: 1 }), behandelingskostenTekst({ gefundAantal: 3, behandelingskostenAantal: 3 }), behandelingskostenTekst({ gefundAantal: 0, behandelingskostenAantal: 0 })], ["1 gefunde lening", "3 gefunde leningen", "0 gefunde leningen"])
+  eq("an amount of 0 is an amount: it counts as filled in", leningTotals([], [{ hoofdsom: 1, behandelingskosten: 0 }]).behandelingskostenAantal, 1)
+}
+eq("the form: an amount, empty, and nonsense", [
+  sanitizeLening({ behandelingskosten: "4500" }, { requireProject: false }),
+  sanitizeLening({ behandelingskosten: "" }, { requireProject: false }),
+  sanitizeLening({ behandelingskosten: null }, { requireProject: false }),
+  sanitizeLening({ behandelingskosten: "veel" }, { requireProject: false }),
+  sanitizeLening({ project: "X" }, { requireProject: false }),
+], [
+  { ok: true, fields: { behandelingskosten: 4500 } },
+  { ok: true, fields: { behandelingskosten: null } },
+  { ok: true, fields: { behandelingskosten: null } },
+  { ok: false, error: "De behandelingskosten zijn geen geldig bedrag." },
+  { ok: true, fields: { project: "X" } },
+])
+eq("from a quote-mail: the amount it names, nothing when it names none", [leningVeldenUitQuote({ behandelingskosten: 4500.4 }).behandelingskosten, "behandelingskosten" in leningVeldenUitQuote({ behandelingskosten: 0 }), "behandelingskosten" in leningVeldenUitQuote({ loanAmount: 1 })], [4500, false, false])
+eq("from a termsheet: the afsluitkosten", [leningVeldenUitTermsheet({ entreekosten: { afsluit: 6000, opstart: 1500 } }).behandelingskosten, "behandelingskosten" in leningVeldenUitTermsheet({ entreekosten: { afsluit: 0 } }), "behandelingskosten" in leningVeldenUitTermsheet({})], [6000, false, false])
+eq("a stored row: a number, 0, missing and nonsense", [
+  leningFromStored("x", { behandelingskosten: 4500 }, () => null).behandelingskosten, leningFromStored("x", { behandelingskosten: 0 }, () => null).behandelingskosten,
+  leningFromStored("x", {}, () => null).behandelingskosten, leningFromStored("x", { behandelingskosten: "4500" }, () => null).behandelingskosten, leningFromStored("x", { behandelingskosten: -1 }, () => null).behandelingskosten,
+], [4500, 0, null, null, null])
+eq("a row made from an aanvraag takes the amount of the saved quote-mail", leningFromAanvraag({ naam: "Voorbeeld", leningBedrag: "450000", quote: { savedAt: "2026-12-01T10:00:00.000Z", data: { loanAmount: 400000, behandelingskosten: 4000 } } }).behandelingskosten, 4000)
+eq("and the one of the termsheet when that was saved later", leningFromAanvraag({ naam: "Voorbeeld", leningBedrag: "450000", quote: { savedAt: "2026-12-01T10:00:00.000Z", data: { loanAmount: 400000, behandelingskosten: 4000 } }, termsheet: { savedAt: "2026-12-02T10:00:00.000Z", velden: { hoofdsom: 400000, behandelingskosten: 5000 } } }).behandelingskosten, 5000)
 
 console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`)
 process.exit(fails === 0 ? 0 : 1)

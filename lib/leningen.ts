@@ -83,6 +83,12 @@ export interface LeningFields {
   // "YYYY-MM-DD", or "" when not known yet.
   passeerDatum: string
   opmerking: string
+  // The behandelingskosten of the loan in whole euros, as the quote-mail or
+  // the termsheet names them, or typed on the overview. null = not filled in.
+  // The dashboard adds them up for the loans that are funded (Olivier,
+  // 2026-12-07: "een teller die bijhoudt hoeveel behandelingskosten we hebben
+  // gefactureerd"; asked where the amount comes from: the quote or termsheet).
+  behandelingskosten: number | null
 }
 
 export interface Lening extends LeningFields {
@@ -120,6 +126,7 @@ export const LENING_LIMITS = {
   hoofdsom: 1_000_000_000,
   rente: 100,
   duur: 600,
+  behandelingskosten: 100_000_000,
 }
 
 export const EMPTY_LENING: LeningFields = {
@@ -135,6 +142,7 @@ export const EMPTY_LENING: LeningFields = {
   ltv: "",
   passeerDatum: "",
   opmerking: "",
+  behandelingskosten: null,
 }
 
 // The status of the aanvraag a row belongs to, as the row shows it. The same
@@ -402,6 +410,15 @@ export function sanitizeLening(raw: unknown, opts: { requireProject: boolean }):
     }
   }
 
+  if (r.behandelingskosten !== undefined) {
+    if (r.behandelingskosten === null || r.behandelingskosten === "") fields.behandelingskosten = null
+    else {
+      const n = parseBedrag(r.behandelingskosten)
+      if (n === null || n > LENING_LIMITS.behandelingskosten) return { ok: false, error: "De behandelingskosten zijn geen geldig bedrag." }
+      fields.behandelingskosten = n
+    }
+  }
+
   return { ok: true, fields }
 }
 
@@ -418,6 +435,7 @@ export const LENING_LABELS: Record<keyof LeningFields, string> = {
   ltv: "LTV",
   passeerDatum: "Passeerdatum",
   opmerking: "Opmerking",
+  behandelingskosten: "Behandelingskosten",
 }
 
 /**
@@ -454,6 +472,7 @@ export function leningFromStored(id: string, d: Record<string, unknown>, toIso: 
     betaald: d.betaald === true,
     brutoRente,
     duurMaanden: typeof d.duurMaanden === "number" && Number.isFinite(d.duurMaanden) ? d.duurMaanden : null,
+    behandelingskosten: typeof d.behandelingskosten === "number" && Number.isFinite(d.behandelingskosten) && d.behandelingskosten >= 0 ? d.behandelingskosten : null,
     zekerheid: text(d.zekerheid),
     ltv: text(d.ltv),
     passeerDatum,
@@ -487,8 +506,13 @@ export interface LeningTotals {
   hoofdsom: number
   gefund: number
   gefundAantal: number
+  // No tile shows these two any more since 2026-12-07; kept for whoever asks.
   nogTeFunden: number
   nogTeFundenAantal: number
+  // The behandelingskosten of the funded loans together, and how many of the
+  // funded loans have an amount filled in.
+  behandelingskosten: number
+  behandelingskostenAantal: number
 }
 
 /**
@@ -501,16 +525,31 @@ export interface LeningTotals {
  * zijn"). Before, it only counted the tick, so a loan lost its place in the
  * amount the moment it was put in the list Gefund.
  */
-export function leningTotals(rows: Pick<Lening, "hoofdsom" | "gefund" | "termsheet">[], gefundeLijst: Pick<Lening, "hoofdsom">[] = []): LeningTotals {
+export function leningTotals(
+  rows: (Pick<Lening, "hoofdsom" | "gefund" | "termsheet"> & { behandelingskosten?: number | null })[],
+  gefundeLijst: (Pick<Lening, "hoofdsom"> & { behandelingskosten?: number | null })[] = [],
+): LeningTotals {
   const hoofdsom = rows.reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
   const aangevinkt = rows.filter((r) => r.gefund)
-  const gefund = [...aangevinkt, ...gefundeLijst].reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
+  const gefundeLeningen = [...aangevinkt, ...gefundeLijst]
+  const gefund = gefundeLeningen.reduce((sum, r) => sum + (r.hoofdsom || 0), 0)
+  const metKosten = gefundeLeningen.filter((r) => typeof r.behandelingskosten === "number")
   // Still to fund: the loans with a termsheet whose money is not committed yet
   // (Olivier, 2026-12-07: "het tegeltje nog te funden moet alleen het bedrag
   // staan van de openstaande termsheets"). Before, it was every loan that was
   // not funded, the quotes and the new aanvragen included.
   const open = rows.filter((r) => r.termsheet && !r.gefund)
-  return { aantal: rows.length, hoofdsom, gefund, gefundAantal: aangevinkt.length + gefundeLijst.length, nogTeFunden: open.reduce((sum, r) => sum + (r.hoofdsom || 0), 0), nogTeFundenAantal: open.length }
+  return {
+    aantal: rows.length, hoofdsom, gefund, gefundAantal: gefundeLeningen.length,
+    nogTeFunden: open.reduce((sum, r) => sum + (r.hoofdsom || 0), 0), nogTeFundenAantal: open.length,
+    behandelingskosten: metKosten.reduce((sum, r) => sum + (r.behandelingskosten || 0), 0), behandelingskostenAantal: metKosten.length,
+  }
+}
+
+/** Under the tile Behandelingskosten: of how many funded loans the amount is known. */
+export function behandelingskostenTekst(t: Pick<LeningTotals, "gefundAantal" | "behandelingskostenAantal">): string {
+  const leningen = (n: number) => `${n} gefunde ${n === 1 ? "lening" : "leningen"}`
+  return t.behandelingskostenAantal === t.gefundAantal ? leningen(t.gefundAantal) : `ingevuld bij ${t.behandelingskostenAantal} van ${leningen(t.gefundAantal)}`
 }
 
 /**
@@ -577,6 +616,8 @@ export function leningVeldenUitQuote(quoteData: unknown, hoofdsomAnders = 0): Le
   if (duur !== null && duur <= LENING_LIMITS.duur) out.duurMaanden = Math.round(duur)
   const rente = positief(q.rentePct)
   if (rente !== null && rente <= LENING_LIMITS.rente) out.brutoRente = round3(rente)
+  const kosten = positief(q.behandelingskosten)
+  if (kosten !== null && kosten <= LENING_LIMITS.behandelingskosten) out.behandelingskosten = Math.round(kosten)
 
   const objects = objectenVan(q.objects)
   const zekerheid = rangen(objects)
@@ -603,6 +644,10 @@ export function leningVeldenUitTermsheet(termsheetData: unknown, waarde = 0): Le
   if (duur !== null && duur <= LENING_LIMITS.duur) out.duurMaanden = duur
   const rente = positief(t.rentePct)
   if (rente !== null && rente <= LENING_LIMITS.rente) out.brutoRente = round3(rente)
+  // The termsheet calls the behandelingskosten "afsluitkosten" (entreekosten.afsluit).
+  const entree = t.entreekosten && typeof t.entreekosten === "object" ? (t.entreekosten as Record<string, unknown>) : {}
+  const kosten = positief(entree.afsluit)
+  if (kosten !== null && kosten <= LENING_LIMITS.behandelingskosten) out.behandelingskosten = Math.round(kosten)
 
   const objects = objectenVan(t.objects)
   const zekerheid = rangen(objects)
@@ -632,6 +677,7 @@ function veldenUitStand(v: unknown): LeningPatch {
   if (positief(r.brutoRente) !== null) out.brutoRente = r.brutoRente as number
   if (tekst(r.zekerheid)) out.zekerheid = tekst(r.zekerheid).slice(0, LENING_LIMITS.short)
   if (tekst(r.ltv)) out.ltv = tekst(r.ltv).slice(0, LENING_LIMITS.short)
+  if (positief(r.behandelingskosten) !== null) out.behandelingskosten = Math.round(r.behandelingskosten as number)
   return out
 }
 

@@ -149,6 +149,7 @@ export async function koppelVelden(aanvraag: Data, rij: Data): Promise<Data> {
   if (typeof rij.duurMaanden !== "number" && uit.duurMaanden !== null) out.duurMaanden = uit.duurMaanden
   if (!tekst(rij.zekerheid) && uit.zekerheid) out.zekerheid = uit.zekerheid
   if (!tekst(rij.ltv) && uit.ltv) out.ltv = uit.ltv
+  if (typeof rij.behandelingskosten !== "number" && uit.behandelingskosten !== null) out.behandelingskosten = uit.behandelingskosten
   if (uit.quote && rij.quote !== true) out.quote = true
   if (uit.termsheet && rij.termsheet !== true) out.termsheet = true
   return out
@@ -396,6 +397,52 @@ export async function vulHerkomstAan(rijen: { id: string; ref: { update: (d: any
       out[rij.id] = erbij
     } catch (err) {
       console.error("[lening-koppeling] herkomst aanvullen mislukt:", err)
+    }
+  }
+  return out
+}
+
+/**
+ * Rows with an aanvraag from before a row kept the behandelingskosten
+ * (2026-12-07): the amount of the saved quote-mail or termsheet is filled in
+ * once, the first time the list is read. Of the two the one that was saved
+ * last goes first, as everywhere. A termsheet saved before that day did not
+ * leave the amount on the aanvraag, so its document is read. null is stored
+ * when neither names an amount, so the row is not looked at again. Returns
+ * what was added per row id. A row typed by hand is left alone: its amount is
+ * typed on the overview.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function vulBehandelingskostenAan(rijen: { id: string; ref: { update: (d: any) => Promise<unknown> }; data: Data }[]): Promise<Record<string, Data>> {
+  const out: Record<string, Data> = {}
+  const deel = (v: unknown) => (v && typeof v === "object" ? (v as Data) : null)
+  for (const rij of rijen) {
+    const aanvraagId = tekst(rij.data.aanvraagId)
+    if (!aanvraagId || rij.data.behandelingskosten !== undefined) continue
+    try {
+      const snap = await adminDb.collection("aanvragen").doc(aanvraagId).get()
+      let bedrag: number | null = null
+      if (snap.exists) {
+        const aanvraag = snap.data() || {}
+        const quote = deel(aanvraag.quote)
+        const stand = deel(aanvraag.termsheet)
+        const uitQuote = quote ? leningVeldenUitQuote(quote.data).behandelingskosten ?? null : null
+        let uitTermsheet: number | null = null
+        if (stand) {
+          const bewaard = deel(stand.velden)?.behandelingskosten
+          if (typeof bewaard === "number" && bewaard > 0) uitTermsheet = Math.round(bewaard)
+          else if (tekst(stand.docId)) {
+            const doc = await adminDb.collection("documents").doc(tekst(stand.docId)).get()
+            if (doc.exists) uitTermsheet = leningVeldenUitTermsheet(doc.data()?.data).behandelingskosten ?? null
+          }
+        }
+        const termsheetLaatst = !!stand && tekst(stand.savedAt) >= tekst(quote?.savedAt)
+        bedrag = termsheetLaatst ? uitTermsheet ?? uitQuote : uitQuote ?? uitTermsheet
+      }
+      await rij.ref.update({ behandelingskosten: bedrag })
+      out[rij.id] = { behandelingskosten: bedrag }
+    } catch (err) {
+      console.error("[lening-koppeling] behandelingskosten aanvullen mislukt:", err)
     }
   }
   return out

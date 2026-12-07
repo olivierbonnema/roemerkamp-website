@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react"
 import Image from "next/image"
 import { Check, X } from "lucide-react"
 import {
-  LENING_FASEN, dagenTot, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase,
+  LENING_FASEN, behandelingskostenTekst, dagenTot, fmtBedrag, fmtBedragKort, fmtDagenTot, fmtDatum, fmtDuur, fmtPct, leningFase,
   passeerIsSchatting, renteLeningnemer, renteNetto,
-  type Lening, type LeningFase,
+  type Lening, type LeningFase, type LeningTotals,
 } from "@/lib/leningen"
 
 // Beheer > Dashboard > "Volledig scherm": the loans alone, for the television
@@ -138,7 +138,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, f
   /** The loans of the overview (not the archive), already in order. */
   leningen: Lening[]
   perFase: Record<LeningFase, { aantal: number; hoofdsom: number }>
-  totals: { aantal: number; hoofdsom: number; gefund: number; gefundAantal: number; nogTeFunden: number; nogTeFundenAantal: number }
+  totals: LeningTotals
   today: string
   bijgewerkt: Date | null
   /** What went wrong with the last tick, "" when nothing did. */
@@ -226,7 +226,7 @@ export function LeningenScherm({ leningen, perFase, totals, today, bijgewerkt, f
               <Totaal label="Termsheet uitgebracht" value={fmtBedragKort(perFase.termsheet.hoofdsom)} sub={leningenTekst(perFase.termsheet.aantal)} fase="termsheet" />
               <Totaal label="Totale hoofdsom" value={fmtBedragKort(totals.hoofdsom)} sub={leningenTekst(totals.aantal)} />
               <Totaal label="Gefund" value={fmtBedragKort(totals.gefund)} sub={leningenTekst(totals.gefundAantal)} />
-              <Totaal label="Nog te funden" value={fmtBedragKort(totals.nogTeFunden)} sub={`${leningenTekst(totals.nogTeFundenAantal)} met termsheet`} />
+              <Totaal label="Behandelingskosten" value={fmtBedrag(totals.behandelingskosten) || "€ 0"} sub={behandelingskostenTekst(totals)} />
             </div>
 
             <div data-tabellen className="grid justify-between" style={{ gridTemplateColumns: KOLOMMEN }}>
