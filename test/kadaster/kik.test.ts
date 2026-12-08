@@ -490,7 +490,9 @@ async function main() {
   const akteDoc = fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-55027-189") as Record<string, any>
   ok("it is recorded with the products, as an akte", akteDoc?.product === "akte" && akteDoc.geleverd === true && akteDoc.bewaard === true && akteDoc.contentType === "application/pdf" && akteDoc.bezigTot === undefined && akteDoc.aantal === 1)
   ok("the list of akten has it, the list of products does not", (await akten("A1")).length === 1 && (await akten("A1"))[0].akte === "Hyp4 55027/189" && (await (await producten("A1", "tok-admin")).json()).producten.length === productenVoor)
-  ok("the order is logged without the deel and nummer", gelogd("kadaster_product_gekocht").slice(-1)[0].details.product === "Akte" && gelogd("kadaster_product_gekocht").slice(-1)[0].details.uitkomst === "geleverd" && !JSON.stringify(gelogd("kadaster_product_gekocht").slice(-1)[0]).includes("55027"))
+  const akteLog = gelogd("kadaster_product_gekocht").slice(-1)[0]
+  const akteDetails = (akteLog.details || {}) as Record<string, unknown>
+  ok("the order is logged without the deel and nummer", akteDetails.product === "Akte" && akteDetails.uitkomst === "geleverd" && !JSON.stringify(akteLog).includes("55027"))
   r = await open("A1", "akte-4-55027-189", "tok-admin")
   ok("the stored akte can be opened from the dossier", r.status === 200 && r.headers.get("Content-Type") === "application/pdf" && Buffer.from(await r.arrayBuffer()).equals(PDF))
 
