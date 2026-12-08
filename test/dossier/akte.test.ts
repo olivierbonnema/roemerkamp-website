@@ -88,7 +88,7 @@ eq("a street name of several words, and one with a dot", [hoortBij("gelegen aan 
 /* ---------- placing ---------- */
 const bron = (naam: string, tekst: string, levering = true) => ({ naam, levering, items: akteOmschrijvingen(tekst) })
 let p = plaatsOmschrijvingen(["Dorpsstraat 3c, 1234 AB Voorbeeldstad"], [bron("akte A.pdf", akteA)])
-eq("one onderpand, one deed", p, { perObject: [{ tekst: A, uit: "akte A.pdf", zeker: true, aantal: 1 }], nietGeplaatst: [] })
+eq("one onderpand, one deed", p, { perObject: [{ tekst: A, delen: [A], uit: "akte A.pdf", zeker: true, aantal: 1 }], nietGeplaatst: [] })
 p = plaatsOmschrijvingen(["Molenpad 7, 1234 EF Voorbeeldstad"], [bron("akte C.pdf", akteC)])
 ok("one onderpand and a deed with two registergoederen: both go into the omschrijving, and that is counted", p.perObject[0]?.aantal === 2 && p.perObject[0].tekst.includes("het woonhuis met bedrijfsloods") && p.perObject[0].tekst.includes("; een perceel bedrijfsterrein") && p.nietGeplaatst.length === 0)
 p = plaatsOmschrijvingen(["Kerkweg 84, Voorbeeldstad", "Dorpsstraat 3c, Voorbeeldstad"], [bron("akte A.pdf", akteA), bron("akte B.pdf", akteB)])

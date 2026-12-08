@@ -8,10 +8,11 @@ import { getMsToken, listFolderFiles, downloadFile } from "@/lib/onedrive-direct
 import { aiUitleg, vraagAi } from "@/lib/ai"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import {
-  kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, MIN_TEKENS_TEKST,
+  kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, voorgaandeHypotheken, MIN_TEKENS_TEKST,
   type GelezenObject, type KadasterFeiten, type Leessoort, type Leesverslag, type NietGelezen, type NietGelezenReden, type Stuk,
 } from "@/lib/dossier-lezen"
 import { akteOmschrijvingen, isAkteVanLevering, isNotarieleAkte, plaatsOmschrijvingen, type AkteBron } from "@/lib/akte-omschrijving"
+import { metLidwoord } from "@/lib/lidwoord"
 import { leesBestandUit, leesRecord, nogGeldig, recordId, stukAlsTekst, STUKKEN } from "@/lib/dossier-uitlezen"
 import { LEGAL_NAME } from "@/lib/company"
 import { buildExtraAflossen } from "@/lib/generators/form-defaults"
@@ -606,22 +607,49 @@ export async function POST(req: NextRequest) {
       // found back word for word in a document with text: that one stays.
       const vanAi = al === -1 ? null : omschrijvingen[al]
       if (!g.zeker && vanAi?.letterlijkUit && !scans.includes(vanAi.letterlijkUit)) return
-      objects[i].description = g.tekst
+      objects[i].description = g.delen.join("; ")
       const melding = { adres, letterlijkUit: g.uit, regel: true, zeker: g.zeker, aantal: g.aantal }
       if (al === -1) omschrijvingen.push(melding)
       else omschrijvingen[al] = melding
     })
 
-    // The rank of the new mortgage only when a document names it, and the
-    // lenders that stay before it only together with that rank: the mortgages
-    // the Kadaster has now are often repaid with the new loan. Those are shown
-    // to the adviser as facts (kadaster, above) and not put in the termsheet.
+    // A description that starts without an article gets one ("het
+    // bedrijfsgebouw ..."): a deed can leave it out and a termsheet cannot.
+    // It is not in the deed, so the report says which was added (lib/lidwoord.ts).
+    objects.forEach((o, i) => {
+      const adres = String(o.address || `onderpand ${i + 1}`)
+      const melding = omschrijvingen.find((m) => m.adres === adres)
+      const tekst = String(o.description || "")
+      if (!melding || !tekst) return
+      const delen = (geplaatst.perObject[i] && melding.regel ? geplaatst.perObject[i]!.delen : [tekst]).map(metLidwoord)
+      o.description = delen.map((d) => d.tekst).join("; ")
+      const toegevoegd = [...new Set(delen.map((d) => d.toegevoegd).filter(Boolean))]
+      if (toegevoegd.length) melding.lidwoord = toegevoegd
+      if (delen.some((d) => d.onbekend)) melding.zonderLidwoord = true
+    })
+
+    // The mortgages the Kadaster has on an onderpand go into the termsheet as
+    // the mortgages that rank before the new one, with the lender and the
+    // registered amount; the rank of the new mortgage follows from how many
+    // there are (Olivier, 2026-12-08). The outstanding amount is not in the
+    // Kadaster and is left for the adviser. A rank a document names for the
+    // new mortgage goes over this, and so does a saved quote, further down.
+    const overgenomen: NonNullable<Leesverslag["overgenomen"]> = []
+    kadaster.forEach((k) => {
+      const o = objects.find((x, i) => String(x.address || `onderpand ${i + 1}`) === k.adres)
+      if (!o || k.hypotheken.length === 0) return
+      const v = voorgaandeHypotheken(k.hypotheken)
+      o.hypotheekRank = v.rang
+      o.priorLienholders = v.priors
+      overgenomen.push({ adres: k.adres, rang: v.rang, aantal: v.priors.length, meer: v.meer })
+    })
     const rang = typeof aiExtracted.hypotheekRank === "string" && ["1e", "2e", "3e", "4e"].includes(aiExtracted.hypotheekRank) ? aiExtracted.hypotheekRank : ""
     if (rang && objects[0]) {
       objects[0].hypotheekRank = rang
-      if (rang !== "1e" && Array.isArray(aiExtracted.priorLienholders) && aiExtracted.priorLienholders.length > 0) {
-        objects[0].priorLienholders = aiExtracted.priorLienholders
-      }
+      const eigen = overgenomen.findIndex((x) => x.adres === String(objects[0].address || "onderpand 1"))
+      if (eigen !== -1) overgenomen.splice(eigen, 1)
+      if (rang === "1e") objects[0].priorLienholders = []
+      else if (Array.isArray(aiExtracted.priorLienholders) && aiExtracted.priorLienholders.length > 0) objects[0].priorLienholders = aiExtracted.priorLienholders
     }
 
     // Doel financiering from AI overrides fallback
@@ -680,6 +708,10 @@ export async function POST(req: NextRequest) {
     // omschrijvingen, adressen, ontvangen stukken) stays. lib/generators/quote-to-termsheet.ts
     const overlay = applyQuoteToTermsheet(result, (aanvraag.quote as SavedQuote | undefined) ?? null)
     const termsheetData = overlay ? overlay.data : result
+    // A saved quote can put its own rank and mortgages on an onderpand. What
+    // the banner says was taken over from the Kadaster must still be true.
+    const eind = ((termsheetData as Record<string, unknown>).objects as Record<string, unknown>[] | undefined) ?? []
+    const nogWaar = overgenomen.filter((v) => eind.some((o, i) => String(o.address || `onderpand ${i + 1}`) === v.adres && o.hypotheekRank === v.rang && Array.isArray(o.priorLienholders) && o.priorLienholders.length === v.aantal))
 
     return NextResponse.json({
       termsheetData,
@@ -698,6 +730,7 @@ export async function POST(req: NextRequest) {
           ai,
           omschrijvingen,
           nietGeplaatst: geplaatst.nietGeplaatst,
+          overgenomen: nogWaar,
           kadaster,
         } satisfies Leesverslag,
       },
