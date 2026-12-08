@@ -76,19 +76,19 @@ export async function GET(req: NextRequest) {
           }
         }
 
-        // A "Gegevens extraheren" that never finished. The service that does
-        // the work writes the outcome itself; when it is switched off (it has
-        // been since June 2026) nothing ever does, and the aanvraag would say
-        // "Wordt geanalyseerd" for ever with the button greyed out. One that
-        // was started before the start was recorded goes back to a clean state;
-        // one the service took on and did not finish in half an hour says so.
+        // A "Gegevens extraheren" that never finished. A run writes its own
+        // outcome and takes five minutes at most (app/api/admin/trigger-analysis);
+        // when it is cut off nothing does, and the aanvraag would say "Wordt
+        // geanalyseerd" for ever with the button greyed out. One from the time
+        // of the old service, before the start was recorded, goes back to a
+        // clean state; one that is seven minutes old says it did not finish.
         if (data.analysisStatus === "analyzing") {
           const begonnen = typeof data.analysisStartedAt === "number" ? data.analysisStartedAt : 0
           if (!begonnen) {
             doc.ref.update({ analysisStatus: null, analysisError: null }).catch(() => {})
             delete data.analysisStatus
             delete data.analysisError
-          } else if (now - begonnen > 30 * 60 * 1000) {
+          } else if (now - begonnen > 7 * 60 * 1000) {
             const melding = "Het uitlezen van de stukken is niet afgerond."
             doc.ref.update({ analysisStatus: "error", analysisError: melding }).catch(() => {})
             data.analysisStatus = "error"

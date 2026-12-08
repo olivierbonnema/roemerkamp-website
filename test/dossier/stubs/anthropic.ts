@@ -1,15 +1,30 @@
 // A stand-in for the SDK of the model: the test decides what it answers and
 // sees what it was asked. No request leaves the test.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+export interface Call {
+  model: string
+  max_tokens: number
+  prompt: string
+  // The fixed part of the instruction (reading one document) or "".
+  systeem: string
+  // "pdf" or "afbeelding" when the document itself went along, else "".
+  bijlage: string
+  bijlageBytes: number
+  cache: boolean
+  opts: any
+}
+
+const standaard = () => ({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn" })
+
 export const sdk = {
-  calls: [] as { model: string; max_tokens: number; prompt: string; opts: any }[],
-  // What the model answers, per model name. An Error is thrown.
-  antwoord: ((_model: string, _prompt: string) => ({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn" })) as (model: string, prompt: string) => any,
+  calls: [] as Call[],
+  // What the model answers. An Error is thrown.
+  antwoord: ((_model: string, _prompt: string, _call: Call) => standaard()) as (model: string, prompt: string, call: Call) => any,
   geenSleutel: false,
   reset() {
     this.calls = []
     this.geenSleutel = false
-    this.antwoord = () => ({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn" })
+    this.antwoord = () => standaard()
   },
 }
 
@@ -22,9 +37,21 @@ export default class Anthropic {
   }
   messages = {
     create: async (params: any, opts: any) => {
-      const prompt = String(params.messages?.[0]?.content ?? "")
-      sdk.calls.push({ model: params.model, max_tokens: params.max_tokens, prompt, opts })
-      const r = sdk.antwoord(params.model, prompt)
+      const inhoud = params.messages?.[0]?.content
+      const delen = Array.isArray(inhoud) ? inhoud : [{ type: "text", text: String(inhoud ?? "") }]
+      const bij = delen.find((d: any) => d.type === "document" || d.type === "image")
+      const call: Call = {
+        model: params.model,
+        max_tokens: params.max_tokens,
+        prompt: delen.filter((d: any) => d.type === "text").map((d: any) => d.text).join("\n"),
+        systeem: Array.isArray(params.system) ? params.system.map((x: any) => x.text).join("\n") : "",
+        bijlage: bij ? (bij.type === "document" ? "pdf" : "afbeelding") : "",
+        bijlageBytes: bij ? Buffer.from(bij.source.data, "base64").length : 0,
+        cache: Array.isArray(params.system) && params.system.some((x: any) => x.cache_control?.type === "ephemeral"),
+        opts,
+      }
+      sdk.calls.push(call)
+      const r = sdk.antwoord(params.model, call.prompt, call)
       if (r instanceof Error) throw r
       return r
     },

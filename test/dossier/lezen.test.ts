@@ -6,7 +6,7 @@
 // Run from the repo root:
 //   npx tsx test/dossier/lezen.test.ts
 import {
-  kiesBestanden, koppelObjecten, leesJson, leesObject, leessoort, letterlijkIn, maskeer, skelet, stelSamen, voorrang,
+  afbeeldingType, eigenBestand, kiesBestanden, koppelObjecten, leesJson, leesObject, leessoort, letterlijkIn, maskeer, skelet, stelSamen, voorrang,
   MAX_BESTANDEN, MAX_BESTAND_BYTES, MAX_TEKENS_PER_STUK, MAX_TEKENS_TOTAAL, NIET_GELEZEN_TEKST,
 } from "../../lib/dossier-lezen"
 
@@ -20,13 +20,16 @@ const f = (name: string, size = 1000, mimeType = "") => ({ name, id: `id-${name}
 
 /* ---------- which files ---------- */
 eq("a pdf, a Word file, a text file and a mail can be read", ["a.PDF", "b.docx", "c.txt", "d.eml"].map((n) => leessoort(n, "")), ["pdf", "docx", "tekst", "tekst"])
-eq("a picture and a spreadsheet cannot", ["foto.jpg", "cijfers.xlsx", "oud.doc"].map((n) => leessoort(n, "")), [null, null, null])
+eq("a photo is a kind of its own: the model has to look at it", ["foto.jpg", "scan.PNG", "x.jpeg"].map((n) => leessoort(n, "")), ["afbeelding", "afbeelding", "afbeelding"])
+eq("a spreadsheet, an old Word file and a photo format the model does not take cannot be read", ["cijfers.xlsx", "oud.doc", "foto.heic"].map((n) => leessoort(n, "")), [null, null, null])
+eq("the media type of a photo comes from its name", ["a.jpg", "b.PNG", "c.pdf"].map(afbeeldingType), ["image/jpeg", "image/png", ""])
 eq("the kind the library reports counts when the name says nothing", leessoort("scan zonder extensie", "application/pdf"), "pdf")
 
-let keuze = kiesBestanden([f("_marker_.txt"), f("foto.jpg"), f("groot.pdf", MAX_BESTAND_BYTES), f("gewoon.pdf")])
-eq("the portal's own marker files are skipped without a word", keuze.nietGelezen.map((n) => n.naam).includes("_marker_.txt"), false)
-eq("what is left out is named with the reason", keuze.nietGelezen, [{ naam: "foto.jpg", reden: "soort" }, { naam: "groot.pdf", reden: "te_groot" }])
-eq("the rest is read", keuze.lezen.map((x) => x.name), ["gewoon.pdf"])
+let keuze = kiesBestanden([f("_marker_.txt"), f("Gegevensoverzicht-Jan_Jansen.pdf"), f("cijfers.xlsx"), f("groot.pdf", MAX_BESTAND_BYTES), f("gewoon.pdf"), f("foto.jpg")])
+eq("the portal's own files are skipped without a word: its markers and its Gegevensoverzicht", [eigenBestand("_marker_.txt"), eigenBestand("Gegevensoverzicht-Jan_Jansen.pdf"), eigenBestand("Gegevensoverzicht Jan Jansen.pdf"), eigenBestand("gegevens klant.pdf")], [true, true, true, false])
+eq("what is left out is named with the reason", keuze.nietGelezen, [{ naam: "cijfers.xlsx", reden: "soort" }, { naam: "groot.pdf", reden: "te_groot" }])
+eq("the rest is read", keuze.lezen.map((x) => [x.name, x.soort]), [["gewoon.pdf", "pdf"], ["foto.jpg", "afbeelding"]])
+eq("the caller can ask for more than the usual number", kiesBestanden(Array.from({ length: 50 }, (_, i) => f(`s${i}.pdf`)), 60).lezen.length, 50)
 
 eq("what the Kadaster delivered and deeds go first", ["Kadaster Eigendomsinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", "akte van levering.pdf", "Hypotheekakte.pdf"].map(voorrang), [0, 0, 0, 0])
 eq("then the purchase agreement, the valuation, KvK and identity", ["Koopovereenkomst.pdf", "taxatierapport.pdf", "KvK uittreksel.pdf", "paspoort.pdf", "aanvraag-samenvatting.txt"].map(voorrang), [1, 1, 1, 1, 1])

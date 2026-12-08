@@ -1,3 +1,10 @@
+// The files of the pdf library that have to travel with every function that
+// reads documents (lib/pdf-tekst.ts).
+const PDF_BESTANDEN = [
+  './node_modules/pdf-parse/dist/pdf-parse/cjs/**',
+  './node_modules/pdf-parse/dist/worker/cjs/**',
+]
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   typescript: {
@@ -12,10 +19,8 @@ const nextConfig = {
   // that read documents.
   serverExternalPackages: ['pdf-parse', '@napi-rs/canvas'],
   outputFileTracingIncludes: {
-    '/api/admin/extract-termsheet': [
-      './node_modules/pdf-parse/dist/pdf-parse/cjs/**',
-      './node_modules/pdf-parse/dist/worker/cjs/**',
-    ],
+    '/api/admin/extract-termsheet': PDF_BESTANDEN,
+    '/api/admin/trigger-analysis': PDF_BESTANDEN,
   },
 }
 
