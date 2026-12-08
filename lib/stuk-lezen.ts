@@ -7,7 +7,7 @@
 // One request per document does both, with the list of kinds as the part of
 // the instruction that is the same for every document.
 
-import { vraagAi, AI_UITLEG, type AiAntwoord, type AiBijlage, type AiVraag } from "@/lib/ai"
+import { vraagAi, aiUitleg, type AiAntwoord, type AiBijlage, type AiVraag } from "@/lib/ai"
 import { maskeer } from "@/lib/dossier-lezen"
 import { OVERIG, STUKSOORT, STUKSOORTEN, type Stuksoort, type Veld, type Veldwaarde } from "@/lib/stuksoorten"
 
@@ -175,7 +175,10 @@ export async function leesStuk(bron: Bron, vraag: (v: AiVraag) => Promise<AiAntw
     prompt = `${kop}\n\nThe document itself is attached. It is a scan or a photo: read it carefully.`
   }
   const antwoord = await vraag({ systeem: instructie(), prompt, bijlage, maxTokens: 4000, timeoutMs: 150_000 })
-  if (!antwoord.ok) return { ok: false, reden: antwoord.reden, uitleg: AI_UITLEG[antwoord.reden] }
+  if (!antwoord.ok) {
+    console.error("[stuk-lezen] the model did not answer:", antwoord.reden, antwoord.melding)
+    return { ok: false, reden: antwoord.reden, uitleg: aiUitleg(antwoord) }
+  }
   const uit = json(antwoord.tekst)
   if (!uit) return { ok: false, reden: "antwoord", uitleg: antwoord.afgekapt ? "Het antwoord van de AI was te lang en is afgekapt." : "Het antwoord van de AI was niet leesbaar." }
   const gekozen = bekend ?? (typeof uit.type === "string" && STUKSOORT[uit.type] ? uit.type : OVERIG)

@@ -24,7 +24,7 @@ import { fakeDb } from "../concepten/harness/fake-firestore"
 import { fakeDrive } from "../concepten/harness/fake-graph"
 import { activity } from "../concepten/harness/stubs/activity-log"
 import { runAfter } from "../concepten/harness/stubs/next-server"
-import { sdk, fout, tekst, type Call } from "./stubs/anthropic"
+import { sdk, fout, geenSleutel, geenTegoed, tekst, type Call } from "./stubs/anthropic"
 import { STUKSOORTEN, STUKSOORT, toonLijst, toonWaarde } from "../../lib/stuksoorten"
 import { instructie, leesStuk, schoonVelden, soortUitNaam, gevuld, MAX_TEKENS_STUK, STUK_VERSIE } from "../../lib/stuk-lezen"
 import { leesDossierUit, stukAlsTekst, type StukRecord } from "../../lib/dossier-uitlezen"
@@ -288,6 +288,30 @@ async function main() {
   sdk.antwoord = (m, p, c) => (naamUit(c) === "onbekend.pdf" ? fout(500) : model(m, p, c))
   r = await leesDossierUit("a1")
   eq("one document the model chokes on does not stop the others", [r.ok, record("f12")?.status, record("f12")?.reden, aanvraag().analysisStatus, aanvraag().documentsExtracted], [true, "niet_gelezen", "ai", "data_ready", 6])
+
+  /* ---------- the account of the model: no credit, no key, or an error nobody foresaw ---------- */
+  // 2026-12-08, the first real run: every document came back as "De AI gaf een
+  // fout terug" and the aanvraag said the overview was ready.
+  await seed(); sdk.antwoord = () => geenTegoed()
+  r = await leesDossierUit("a1")
+  ok("no credit left: the run stops at the first answer", !r.ok && sdk.calls.length <= 4, String(sdk.calls.length))
+  ok("the aanvraag says the credit is used up and where to add it", aanvraag().analysisStatus === "error" && /tegoed .* is op/.test(aanvraag().analysisError) && /console\.anthropic\.com/.test(aanvraag().analysisError))
+  ok("no document is marked as unreadable for it", records().every((x) => x.reden !== "ai"))
+  await seed(); sdk.antwoord = () => geenSleutel()
+  r = await leesDossierUit("a1")
+  ok("no key: the same, and it names the setting", !r.ok && sdk.calls.length <= 4 && /sleutel .* ontbreekt/.test(aanvraag().analysisError) && /ANTHROPIC_API_KEY/.test(aanvraag().analysisError))
+  await seed(); sdk.antwoord = () => fout(500, "InternalServerError", "500 the supplier has a problem, key sk-ant-api03-abcdefgh1234")
+  r = await leesDossierUit("a1")
+  ok("an error nobody foresaw, on one document after another: the run gives up after three", !r.ok && sdk.calls.length >= 3 && sdk.calls.length <= 6, String(sdk.calls.length))
+  ok("and the aanvraag carries what the supplier said", aanvraag().analysisStatus === "error" && /De AI gaf een fout terug\. \(500 500 the supplier has a problem/.test(aanvraag().analysisError), aanvraag().analysisError)
+  ok("without anything that looks like a key", !/sk-ant/.test(JSON.stringify([aanvraag(), records()])) && /\[sleutel\]/.test(aanvraag().analysisError))
+  sdk.reset()
+  sdk.antwoord = (m) => (m === "claude-sonnet-5-5" ? fout(400, "BadRequestError", "400 this model does not take that") : tekst(JSON.stringify(ANTWOORDEN["bankafschrift.pdf"])))
+  uit = await leesStuk({ naam: "bankafschrift.pdf", tekst: "een afschrift" })
+  ok("a request the first model refuses is tried on the second", uit.ok && uit.model === "claude-sonnet-4-6" && sdk.calls.length === 2)
+  sdk.antwoord = () => geenTegoed()
+  uit = await leesStuk({ naam: "scan.pdf", bijlage: { soort: "pdf", mediaType: "application/pdf", data: Buffer.from("x") } })
+  ok("no credit is not mistaken for a scan the supplier refuses", !uit.ok && uit.reden === "tegoed" && sdk.calls.length === 3)
 
   /* ---------- the folder ---------- */
   await seed(); mapKapot = true

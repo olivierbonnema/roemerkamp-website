@@ -19,6 +19,7 @@
 
 import { adminDb } from "@/lib/firebase-admin"
 import { downloadFile, getMsToken, listFolderFiles } from "@/lib/onedrive-direct"
+import { AI_ONBEREIKBAAR } from "@/lib/ai"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import { afbeeldingType, kiesBestanden, MIN_TEKENS_TEKST, NIET_GELEZEN_TEKST, type DossierBestand, type Leessoort, type NietGelezenReden } from "@/lib/dossier-lezen"
 import { gevuld, leesStuk, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
@@ -30,6 +31,8 @@ export const MAX_STUKKEN = 60
 // document is taken on after this long, so the ones that are busy can finish.
 export const BUDGET_MS = 200_000
 const TEGELIJK = 4
+// After this many documents in a row the model could not read, with none read, the run gives up.
+const OPGEVEN_NA = 3
 
 export type Leeswijze = "tekst" | "scan" | "afbeelding" | "naam"
 
@@ -100,7 +103,7 @@ export interface Lezer {
  * Reads one file and returns its record. Never throws. `stop` is set when the
  * model cannot be asked at all, so the caller does not try the next document.
  */
-export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ record: StukRecord; stop?: string }> {
+export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ record: StukRecord; stop?: string; aiFout?: boolean }> {
   const nu = lezer.nu ?? Date.now
   const basis = { itemId: file.id, naam: file.name, grootte: file.size, versie: STUK_VERSIE }
   const niet = (reden: NietGelezenReden, uitleg = NIET_GELEZEN_TEKST[reden]): StukRecord => ({ ...basis, status: "niet_gelezen", reden, uitleg, gelezenOp: nu() })
@@ -121,8 +124,7 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
   if ("reden" in bron) return { record: niet(bron.reden) }
   const uit = await (lezer.lees ?? leesStuk)(bron.bron)
   if (!uit.ok) {
-    const stop = uit.reden === "model" || uit.reden === "sleutel" || uit.reden === "druk" ? uit.uitleg : undefined
-    return { record: niet("ai", uit.uitleg), stop }
+    return { record: niet("ai", uit.uitleg), stop: AI_ONBEREIKBAAR.has(uit.reden) ? uit.uitleg : undefined, aiFout: uit.reden === "fout" }
   }
   return {
     record: { ...basis, status: "gelezen", soort: uit.soort, zekerheid: uit.zekerheid, velden: uit.velden, wijze: bron.wijze, ingekort: uit.ingekort, model: uit.model, gelezenOp: nu() },
@@ -239,6 +241,8 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
     let stop = ""
     let volgende = 0
     const af = new Set<string>()
+    let aiFouten = 0
+    let aiGelezen = 0
     const werker = async () => {
       while (volgende < teLezen.length) {
         if (stop || nu() - start > (opties.budgetMs ?? BUDGET_MS)) return
@@ -247,6 +251,13 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
         // "The model cannot be asked at all" says nothing about this
         // document: it is not recorded, so the next run tries it again.
         if (uit.stop) { stop = uit.stop; continue }
+        // The model fails on one document after another and has not read a
+        // single one: that is not about the documents. Stop, say what it
+        // answered, and leave the documents for a next run.
+        if (uit.aiFout) {
+          aiFouten++
+          if (aiFouten >= OPGEVEN_NA && aiGelezen === 0) { stop = uit.record.uitleg || NIET_GELEZEN_TEKST.ai; continue }
+        } else if (uit.record.wijze && uit.record.wijze !== "naam") aiGelezen++
         af.add(file.id)
         records.set(recordId(file.id), uit.record)
         if (uit.record.status === "gelezen") nieuwGelezen++
