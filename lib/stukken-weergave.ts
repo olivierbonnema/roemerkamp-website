@@ -18,6 +18,8 @@ export interface StukBlok {
   id: string
   titel: string
   bestand: string
+  // Without the model: cut out of the document by a fixed rule.
+  zonderAi: boolean
   // Things to know before trusting the block: it was read from a scan, only
   // the first part of the document was read, the model was not sure.
   opmerkingen: string[]
@@ -46,7 +48,7 @@ export function stukBlok(r: StukRecord): StukBlok | null {
   if (r.ingekort) opmerkingen.push("Het stuk is lang. Alleen het eerste deel is gelezen.")
   if (typeof r.zekerheid === "number" && r.zekerheid < 0.6 && r.wijze !== "naam") opmerkingen.push("De AI is niet zeker van het soort stuk.")
   if (soort.velden.length > 0 && rijen.length === 0) opmerkingen.push("Er zijn geen gegevens in dit stuk gevonden.")
-  return { id: r.itemId, titel: soort.naam, bestand: r.naam, opmerkingen, rijen, zonderVelden: soort.velden.length === 0 }
+  return { id: r.itemId, titel: soort.naam, bestand: r.naam, zonderAi: r.wijze === "regel", opmerkingen, rijen, zonderVelden: soort.velden.length === 0 }
 }
 
 export interface Overzicht {
@@ -74,4 +76,4 @@ export function overzicht(stukken: StukRecord[]): Overzicht {
   return { blokken, herkend, nietGelezen }
 }
 
-export const DISCLAIMER = "Deze gegevens zijn door de AI uit de stukken gelezen. Controleer ze met de stukken zelf voordat u erop vertrouwt."
+export const DISCLAIMER = "Deze gegevens zijn automatisch uit de stukken gelezen, voor een deel door de AI. Controleer ze met de stukken zelf voordat u erop vertrouwt."

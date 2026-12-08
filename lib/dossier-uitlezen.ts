@@ -22,7 +22,8 @@ import { downloadFile, getMsToken, listFolderFiles } from "@/lib/onedrive-direct
 import { AI_ONBEREIKBAAR } from "@/lib/ai"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import { afbeeldingType, kiesBestanden, MIN_TEKENS_TEKST, NIET_GELEZEN_TEKST, type DossierBestand, type Leessoort, type NietGelezenReden } from "@/lib/dossier-lezen"
-import { gevuld, leesStuk, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
+import { akteOmschrijvingen, isAkteVanLevering } from "@/lib/akte-omschrijving"
+import { gevuld, leesStuk, schoonVelden, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
 import { STUKSOORT, toonLijst, toonWaarde, type Veldwaarde } from "@/lib/stuksoorten"
 
 export const STUKKEN = "stukken"
@@ -34,7 +35,8 @@ const TEGELIJK = 4
 // After this many documents in a row the model could not read, with none read, the run gives up.
 const OPGEVEN_NA = 3
 
-export type Leeswijze = "tekst" | "scan" | "afbeelding" | "naam"
+// "regel": cut out of the text by a fixed rule, without the model (lib/akte-omschrijving.ts).
+export type Leeswijze = "tekst" | "scan" | "afbeelding" | "naam" | "regel"
 
 /** One document as it is kept with the aanvraag. */
 export interface StukRecord {
@@ -122,6 +124,17 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
     return { record: niet("fout") }
   }
   if ("reden" in bron) return { record: niet(bron.reden) }
+  // A deed of transfer with text: the description of the registergoed is cut
+  // out by rule. No model, nothing to pay, and the same answer every time.
+  // Koper, verkoper and koopsom are not read this way.
+  if ("tekst" in bron.bron && (bekend === "akte_levering" || isAkteVanLevering(bron.bron.tekst))) {
+    const items = akteOmschrijvingen(bron.bron.tekst)
+    // Only when the rule is sure of every item. A deed with an unusual shape goes to the model.
+    if (items.length > 0 && items.every((x) => x.zeker)) {
+      const velden = schoonVelden(STUKSOORT.akte_levering, { property_descriptions: items.map((x) => ({ description: x.tekst, cadastral_designation: x.aanduiding })) })
+      return { record: { ...basis, status: "gelezen", soort: "akte_levering", zekerheid: 1, velden, wijze: "regel", gelezenOp: nu() } }
+    }
+  }
   const uit = await (lezer.lees ?? leesStuk)(bron.bron)
   if (!uit.ok) {
     return { record: niet("ai", uit.uitleg), stop: AI_ONBEREIKBAAR.has(uit.reden) ? uit.uitleg : undefined, aiFout: uit.reden === "fout" }
@@ -257,7 +270,7 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
         if (uit.aiFout) {
           aiFouten++
           if (aiFouten >= OPGEVEN_NA && aiGelezen === 0) { stop = uit.record.uitleg || NIET_GELEZEN_TEKST.ai; continue }
-        } else if (uit.record.wijze && uit.record.wijze !== "naam") aiGelezen++
+        } else if (uit.record.wijze === "tekst" || uit.record.wijze === "scan" || uit.record.wijze === "afbeelding") aiGelezen++
         af.add(file.id)
         records.set(recordId(file.id), uit.record)
         if (uit.record.status === "gelezen") nieuwGelezen++

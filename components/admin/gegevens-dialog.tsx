@@ -23,7 +23,7 @@ function Blok({ blok }: { blok: StukBlok }) {
   return (
     <section data-stuk={blok.id} className="border border-gray-200 rounded-xl bg-white px-5 py-4">
       <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F]">{blok.titel}</h4>
-      <p className="text-xs font-sans text-gray-400 mb-2 break-words">{blok.bestand}</p>
+      <p className="text-xs font-sans text-gray-400 mb-2 break-words">{blok.bestand}{blok.zonderAi ? ", letterlijk uit het stuk gehaald zonder AI" : ""}</p>
       {blok.opmerkingen.map((o) => (
         <p key={o} data-opmerking className="text-xs font-sans text-amber-700 mb-1.5">{o}</p>
       ))}

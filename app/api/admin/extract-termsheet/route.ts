@@ -11,6 +11,7 @@ import {
   kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, MIN_TEKENS_TEKST,
   type GelezenObject, type KadasterFeiten, type Leessoort, type Leesverslag, type NietGelezen, type NietGelezenReden, type Stuk,
 } from "@/lib/dossier-lezen"
+import { akteOmschrijvingen, isAkteVanLevering, isNotarieleAkte, plaatsOmschrijvingen, type AkteBron } from "@/lib/akte-omschrijving"
 import { leesBestandUit, leesRecord, nogGeldig, recordId, stukAlsTekst, STUKKEN } from "@/lib/dossier-uitlezen"
 import { LEGAL_NAME } from "@/lib/company"
 import { buildExtraAflossen } from "@/lib/generators/form-defaults"
@@ -589,6 +590,28 @@ export async function POST(req: NextRequest) {
       if (ao.kadastraleOmschrijving) omschrijvingen.push({ adres, letterlijkUit: letterlijkIn(ao.kadastraleOmschrijving, samen.stukken) })
       if (ao.feiten) kadaster.push({ ...ao.feiten, adres })
     })
+    // The kadastrale omschrijving out of a notarial deed, by rule and without
+    // the model (lib/akte-omschrijving.ts): it is cut out of the full text of
+    // the deed, so it cannot be rephrased, and it is there when the model is
+    // not. It goes over what the model gave for the same onderpand.
+    const aktes: AkteBron[] = gelezen
+      .filter((g) => !scans.includes(g.naam) && isNotarieleAkte(g.tekst))
+      .map((g) => ({ naam: g.naam, levering: isAkteVanLevering(g.tekst), items: akteOmschrijvingen(g.tekst) }))
+    const geplaatst = plaatsOmschrijvingen(objects.map((o) => String(o.address || "")), aktes)
+    geplaatst.perObject.forEach((g, i) => {
+      if (!g) return
+      const adres = String(objects[i].address || `onderpand ${i + 1}`)
+      const al = omschrijvingen.findIndex((o) => o.adres === adres)
+      // The rule is not sure of this one and the model gave a copy that is
+      // found back word for word in a document with text: that one stays.
+      const vanAi = al === -1 ? null : omschrijvingen[al]
+      if (!g.zeker && vanAi?.letterlijkUit && !scans.includes(vanAi.letterlijkUit)) return
+      objects[i].description = g.tekst
+      const melding = { adres, letterlijkUit: g.uit, regel: true, zeker: g.zeker, aantal: g.aantal }
+      if (al === -1) omschrijvingen.push(melding)
+      else omschrijvingen[al] = melding
+    })
+
     // The rank of the new mortgage only when a document names it, and the
     // lenders that stay before it only together with that rank: the mortgages
     // the Kadaster has now are often repaid with the new loan. Those are shown
@@ -674,6 +697,7 @@ export async function POST(req: NextRequest) {
           scans: scans.filter((naam) => samen.stukken.some((st) => st.naam === naam)),
           ai,
           omschrijvingen,
+          nietGeplaatst: geplaatst.nietGeplaatst,
           kadaster,
         } satisfies Leesverslag,
       },

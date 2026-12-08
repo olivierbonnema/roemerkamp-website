@@ -22,14 +22,16 @@ export function geldigVerslag(v: unknown): Leesverslag | null {
   const k = l.kadaster as Record<string, unknown>[]
   if (!k.every((x) => x && [x.eigenaren, x.hypotheken, x.beslagen].every(Array.isArray))) return null
   // `scans` came later; a report without it has none.
-  return { ...(v as Leesverslag), scans: Array.isArray(l.scans) ? (l.scans as string[]) : [] }
+  return { ...(v as Leesverslag), scans: Array.isArray(l.scans) ? (l.scans as string[]) : [], nietGeplaatst: Array.isArray(l.nietGeplaatst) ? (l.nietGeplaatst as Leesverslag["nietGeplaatst"]) : [] }
 }
 
 export function eersteRegel(lezen: Leesverslag | null | undefined): { tekst: string; goed: boolean } {
   if (!lezen) return { tekst: "Formulier is automatisch ingevuld. Controleer alle velden voor je opslaat.", goed: true }
   const n = lezen.gelezen.length
   if (lezen.ai && !lezen.ai.ok) {
-    return { tekst: `De stukken zijn niet gebruikt. ${lezen.ai.uitleg} Het formulier is alleen ingevuld met de gegevens van de aanvraag.`, goed: false }
+    // Without the model the omschrijving can still come out of a deed, by rule.
+    const zonderAi = lezen.omschrijvingen.some((o) => o.regel)
+    return { tekst: `De AI heeft de stukken niet gelezen. ${lezen.ai.uitleg} ${zonderAi ? "De kadastrale omschrijving is zonder AI uit de akte gehaald; de rest is ingevuld met de gegevens van de aanvraag." : "Het formulier is alleen ingevuld met de gegevens van de aanvraag."}`, goed: false }
   }
   if (n === 0) {
     return { tekst: "Formulier is ingevuld met de gegevens van de aanvraag. Er zijn geen stukken gelezen. Controleer alle velden voor je opslaat.", goed: lezen.nietGelezen.length === 0 }
@@ -46,7 +48,16 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
         {eerste.tekst}
       </p>
       {lezen && lezen.omschrijvingen.map((o, i) => (
-        o.letterlijkUit && lezen.scans.includes(o.letterlijkUit) ? (
+        o.regel && o.zeker === false ? (
+          <p key={`o${i}`} data-omschrijving="onzeker" className="text-amber-700 text-sm font-sans">
+            Let op: de kadastrale omschrijving van {o.adres} is uit {o.letterlijkUit} gehaald, maar het is niet zeker dat het begin en het einde kloppen. Leg hem naast de akte.
+          </p>
+        ) : o.regel ? (
+          <p key={`o${i}`} data-omschrijving="regel" className="text-emerald-800 text-sm font-sans">
+            De kadastrale omschrijving van {o.adres} is letterlijk uit {o.letterlijkUit} gehaald, zonder AI.
+            {(o.aantal ?? 1) > 1 ? ` De akte beschrijft ${o.aantal} registergoederen. Ze staan alle ${o.aantal} in de omschrijving; haal weg wat geen onderpand is.` : ""}
+          </p>
+        ) : o.letterlijkUit && lezen.scans.includes(o.letterlijkUit) ? (
           <p key={`o${i}`} data-omschrijving="scan" className="text-amber-700 text-sm font-sans">
             Let op: de kadastrale omschrijving van {o.adres} komt uit {o.letterlijkUit}. Dat is een scan die door de AI is gelezen. Leg hem naast de akte.
           </p>
@@ -59,6 +70,11 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
             Let op: de kadastrale omschrijving van {o.adres} is niet letterlijk in de gelezen stukken teruggevonden. Leg hem naast de akte.
           </p>
         )
+      ))}
+      {lezen && (lezen.nietGeplaatst ?? []).map((n, i) => (
+        <p key={`n${i}`} data-niet-geplaatst className="text-amber-700 text-sm font-sans">
+          In {n.uit} staat nog een registergoed dat bij geen onderpand is gezet: &ldquo;{n.tekst}&rdquo;
+        </p>
       ))}
       {lezen && lezen.kadaster.length > 0 && (
         <div data-kadaster-feiten className="text-sm font-sans text-emerald-900 space-y-1 pt-1">

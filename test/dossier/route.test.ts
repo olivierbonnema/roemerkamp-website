@@ -149,7 +149,7 @@ async function main() {
   ok("the text of a pdf is in it", tekstDeel.includes("Hypothecair bericht object") && tekstDeel.includes("sectie B nummer 1234"))
   ok("a BSN, an IBAN and a passport number are not", !/999970124|NWH824R51|0417 1643/.test(prompt) && prompt.includes("[BSN-MASKED]") && prompt.includes("[IBAN-MASKED]") && prompt.includes("[DOCNR-MASKED]"))
   ok("the model is told to copy the omschrijving and not to derive a rank", /COPY IT LITERALLY/.test(prompt) && /Never work it out from the mortgages that are registered now/.test(prompt))
-  ok("the instruction holds no real address", !/Venray|Spurkt/i.test(prompt))
+  ok("the example in the instruction is the made-up one", /for example "Voorbeeldstad B 1234"/.test(prompt))
 
   const lezen = r.json.source.lezen
   eq("the answer names what was read", lezen.gelezen, volgorde)
@@ -307,6 +307,48 @@ async function main() {
   sdk.calls = []
   r = await vraagExtract()
   eq("the next run looks at the two that were left and at nothing twice", [stukVragen().length, r.json.source.lezen.nietGelezen], [2, []])
+
+  /* ---------- the omschrijving by rule, without the model ---------- */
+  const LEVERING = (omschrijving: string) => `PDF:AKTE VAN LEVERING\nHeden verschenen voor mij, mr. Anna Adelaar, notaris te Voorbeeldstad, de comparanten, de heer Jan Jansen, BSN 999970124.\nTer uitvoering van de koopovereenkomst levert verkoper aan koper, die aanvaardt, het\nvolgende registergoed:\n${omschrijving.replace(", kadastraal", ",\nkadastraal")};\nverder ook te noemen: het gekochte.\nDe koopprijs bedraagt een bedrag.`
+  await seed()
+  map = [{ id: "k1", name: "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", inhoud: LEVERING(AKTE) }, { id: "k2", name: "akte levering Kerkweg.pdf", inhoud: LEVERING(AKTE2) }]
+  sdk.antwoord = pre(() => geenTegoed())
+  r = await vraagExtract()
+  eq("the account of the model is out of credit: the omschrijvingen are in the form all the same, each on its own onderpand", [r.status, r.json.termsheetData.objects.map((o: any) => o.description)], [200, [AKTE, AKTE2]])
+  eq("and reported as cut out of the deeds by rule", r.json.source.lezen.omschrijvingen, [
+    { adres: "Dorpsstraat 1, 1234 AB Voorbeeldstad", letterlijkUit: "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", regel: true, zeker: true, aantal: 1 },
+    { adres: "Kerkweg 12, 1234 CD Voorbeeldstad", letterlijkUit: "akte levering Kerkweg.pdf", regel: true, zeker: true, aantal: 1 },
+  ])
+  ok("the answer still says the model did not read", r.json.source.lezen.ai.ok === false && /tegoed/.test(r.json.source.lezen.ai.uitleg))
+  const fantasie = JSON.parse(JSON.stringify(ANTWOORD))
+  fantasie.objects[1].kadastraleOmschrijving = "Een woonhuis aan de Dorpsstraat 1, kadastraal bekend Voorbeeldstad B 1234"
+  sdk.antwoord = pre(() => tekst(JSON.stringify(fantasie)))
+  r = await vraagExtract()
+  eq("the model answers something else for the same onderpand: what the rule cut out of the deed stands", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen.find((o: any) => o.adres.startsWith("Dorpsstraat 1"))?.regel], [AKTE, true])
+  ok("one report per onderpand, not two", r.json.source.lezen.omschrijvingen.filter((o: any) => o.adres.startsWith("Dorpsstraat 1")).length === 1)
+
+  await seed({ objects: [{ objectAdres: "Dorpsstraat 1", objectPostcode: "1234 AB", objectPlaats: "Voorbeeldstad" }] })
+  const TWEE = `PDF:AKTE VAN LEVERING\nHeden verschenen voor mij, mr. Anna Adelaar, notaris te Voorbeeldstad, de comparanten.\nVerkoper levert op grond daarvan aan koper, die bij deze aanvaardt:\nI.\n${AKTE};\nII. een perceel grond gelegen aan de Dorpsstraat te Voorbeeldstad, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1235, groot een are;\nde sub I en II vermelde registergoederen hierna tezamen te noemen het verkochte.`
+  map = [{ id: "k3", name: "eigendomsbewijs.pdf", inhoud: TWEE }]
+  sdk.antwoord = pre(() => tekst("{}"))
+  r = await vraagExtract()
+  eq("one onderpand and a deed with two registergoederen: both are in the omschrijving, and the count is reported", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen[0].aantal, r.json.source.lezen.nietGeplaatst], [`${AKTE}; een perceel grond gelegen aan de Dorpsstraat te Voorbeeldstad, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1235, groot een are`, 2, []])
+  await seed()
+  map = [{ id: "k3", name: "eigendomsbewijs.pdf", inhoud: TWEE }]
+  r = await vraagExtract()
+  eq("two onderpanden: only what carries the address is placed, the other registergoed is handed to the adviser", [r.json.termsheetData.objects.map((o: any) => o.description), r.json.source.lezen.nietGeplaatst.map((n: any) => [n.uit, n.tekst.slice(0, 17)])], [[AKTE, ""], [["eigendomsbewijs.pdf", "een perceel grond"]]])
+  await seed()
+  map = [{ id: "k4", name: "taxatierapport.pdf", inhoud: `PDF:TAXATIERAPPORT Het object Dorpsstraat 1 is kadastraal bekend gemeente Voorbeeldstad, sectie B, nummer 1234, groot 312 m2. Marktwaarde EUR 500.000.` }]
+  r = await vraagExtract()
+  eq("a document that is no deed of a notary is not cut from", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen], ["", []])
+  await seed({ objects: [{ objectAdres: "Dorpsstraat 1", objectPostcode: "1234 AB", objectPlaats: "Voorbeeldstad" }] })
+  map = [{ id: "k5", name: "akte.pdf", inhoud: `PDF:AKTE VAN LEVERING Heden verschenen voor mij, notaris, de comparanten. Verkoper levert aan koper ${AKTE}; hierna het verkochte.` }]
+  sdk.antwoord = pre(() => tekst("{}"))
+  r = await vraagExtract()
+  ok("a deed the rule is not sure of: what it found is in the form, marked as not certain", r.json.termsheetData.objects[0].description.includes(AKTE) && r.json.source.lezen.omschrijvingen[0].zeker === false)
+  sdk.antwoord = pre(() => tekst(JSON.stringify({ objects: [{ address: "Dorpsstraat 1, 1234 AB Voorbeeldstad", kadastraleOmschrijving: AKTE }] })))
+  r = await vraagExtract()
+  eq("unless the model gave a copy that is found back word for word: then that one stands", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen[0]], [AKTE, { adres: "Dorpsstraat 1, 1234 AB Voorbeeldstad", letterlijkUit: "akte.pdf" }])
 
   await seed()
   map = [{ id: "s1", name: "scan.pdf", inhoud: "SCAN" }, { id: "t1", name: "tekst.pdf", inhoud: "PDF:Een document met genoeg tekst om te lezen, zonder bijzonderheden." }]

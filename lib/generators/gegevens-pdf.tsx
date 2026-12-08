@@ -56,7 +56,7 @@ export function GegevensPDF({ naam, overzicht, gelezenOp }: { naam: string; over
           {overzicht.blokken.map((b) => (
             <View key={b.id} style={s.blok} wrap={b.rijen.length > 14}>
               <Text style={s.kop}>{b.titel}</Text>
-              <Text style={s.bestand}>{b.bestand}</Text>
+              <Text style={s.bestand}>{b.bestand}{b.zonderAi ? ", letterlijk uit het stuk gehaald zonder AI" : ""}</Text>
               {b.opmerkingen.map((o) => <Text key={o} style={s.opmerking}>{o}</Text>)}
               {b.rijen.map((r) => (
                 <View key={r.naam} style={s.rij} wrap={false}>
