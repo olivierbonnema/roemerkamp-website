@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import { AKTE_REGISTERS, akteNaam, leesAkte, type AkteRegister, type KikAkte, type KikAkteGekocht } from "@/lib/kik-producten"
 
-// The part of the Kadaster window that orders an akte from the public
+// The block of the Kadaster window that orders an akte from the public
 // registers, such as the akte van levering (Olivier, 2026-12-07: "is het ook
 // mogelijk om vanuit het portaal de akte van levering op te vragen?", and the
 // next day: "Bouw 3 ook in").
@@ -15,6 +15,10 @@ import { AKTE_REGISTERS, akteNaam, leesAkte, type AkteRegister, type KikAkte, ty
 // the question says so instead of naming an amount it cannot stand for.
 // An akte that is in the dossier is listed with the day it was ordered and can
 // be read in the window.
+//
+// The block stands once in the window, for the whole aanvraag, also when there
+// are several onderpanden: one akte can cover more than one onderpand, and the
+// portal does not know which akte belongs to which onderpand.
 //
 // Route: /api/admin/aanvragen/[id]/kadaster/akte. How it works: lib/kadaster-kik.ts.
 
@@ -127,9 +131,9 @@ export function KadasterAkte({ aanvraagId }: { aanvraagId: string }) {
   }
 
   return (
-    <div className="mt-4 pt-4 border-t border-gray-100" data-akte>
-      <p className="text-[13px] font-medium font-sans text-gray-900">Akte opvragen</p>
-      <p className="text-[12px] font-sans text-gray-500 mt-0.5">
+    <section className="border border-gray-200 rounded-xl bg-white px-5 py-4" data-akte>
+      <h4 className="font-serif text-[15px] text-[#1E3A5F] mb-1.5">Akte opvragen</h4>
+      <p className="text-[12px] font-sans text-gray-500">
         Een akte uit de openbare registers, zoals de akte van levering. Het deel en het nummer staan in de eigendomsinformatie, bij het stuk waaruit het recht afkomstig is, bijvoorbeeld Hyp4 55027/189.
       </p>
 
@@ -210,6 +214,6 @@ export function KadasterAkte({ aanvraagId }: { aanvraagId: string }) {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   )
 }
