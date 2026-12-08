@@ -255,6 +255,31 @@ async function main() {
   eq("a record that was not read is no block", stukBlok({ itemId: "x", naam: "x.pdf", grootte: 1, versie: 1, status: "niet_gelezen", reden: "fout", gelezenOp: 1 }), null)
   eq("what was read, as text for the termsheet", stukAlsTekst(record("f5")!), "Soort stuk: Hypotheekinformatie Kadaster\nKadastrale aanduiding: Voorbeeldstad B 1234\nHypotheken:\n  - Voorbeeldbank N.V., € 350.000, 12-03-2019, Hyp3 54321/10\nBeslagen: geen")
 
+  /* ---------- reading with the model switched off (lib/ai-lezen.ts) ---------- */
+  {
+    process.env.AI_STUKKEN_LEZEN = "uit"
+    sdk.calls = []
+    fakeDb.collection("aanvragen").doc("a1").update({ analysisStartedAt: Date.now() - 10 * 60 * 1000 })
+    eq("switched off: a run can still be started", (await start("tok-admin", { aanvraagId: "a1", opnieuw: true })).status, 200)
+    await runAfter()
+    eq("switched off: nothing is sent to the model", sdk.calls.length, 0)
+    eq("switched off: the run ends well, with nothing left for a next run and no error", [aanvraag().analysisStatus, aanvraag().analysisError, aanvraag().analysisRest], ["data_ready", null, 0])
+    const uit = (await lijst()).json.stukken as StukRecord[]
+    // The hypotheekinformatie of this dossier is not in the shape of the Kadaster, so the rule leaves it to the model.
+    eq("switched off: what a rule reads is read, without the model", uit.filter((r) => r.status === "gelezen").map((r) => `${r.soort}:${r.wijze}`).sort(), ["akte_levering:regel", "application_summary:naam", "kadastrale_kaart:naam"])
+    ok("switched off: every document that needs the model is named as not read for that reason", uit.filter((r) => r.reden === "ai_uit").length >= 4 && uit.filter((r) => r.reden === "ai_uit").every((r) => r.status === "niet_gelezen" && r.uitleg === "het lezen door de AI staat uit"), JSON.stringify(uit.map((r) => [r.naam, r.status, r.reden])))
+    ok("switched off: no document is recorded as a failure of the model", !uit.some((r) => r.reden === "ai"))
+    const ou = overzicht(uit)
+    ok("switched off: the window lists those documents apart, not under what went wrong", ou.aiUit.length === uit.filter((r) => r.reden === "ai_uit").length && !ou.nietGelezen.some((n) => /AI/.test(n.reden)), JSON.stringify(ou.nietGelezen))
+    // On again: the same documents are read by the model in the next run, without "opnieuw".
+    process.env.AI_STUKKEN_LEZEN = "aan"
+    sdk.calls = []
+    fakeDb.collection("aanvragen").doc("a1").update({ analysisStartedAt: Date.now() - 10 * 60 * 1000 })
+    await start("tok-admin", { aanvraagId: "a1" })
+    await runAfter()
+    ok("switched on again: a plain run reads what was left, and not what the rules had read", sdk.calls.length >= 4 && !(await lijst()).json.stukken.some((r: StukRecord) => r.reden === "ai_uit"), String(sdk.calls.length))
+  }
+
   /* ---------- reading everything again, as the button in the window asks ---------- */
   sdk.calls = []
   fakeDb.collection("aanvragen").doc("a1").update({ analysisStartedAt: Date.now() - 10 * 60 * 1000 })

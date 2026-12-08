@@ -31,6 +31,17 @@ export function geldigVerslag(v: unknown): Leesverslag | null {
 export function eersteRegel(lezen: Leesverslag | null | undefined): { tekst: string; goed: boolean } {
   if (!lezen) return { tekst: "Formulier is automatisch ingevuld. Controleer alle velden voor je opslaat.", goed: true }
   const n = lezen.gelezen.length
+  if (lezen.ai && !lezen.ai.ok && lezen.ai.uit) {
+    // Switched off on purpose (lib/ai-lezen.ts): no failure, so no warning colour.
+    const zonder = [
+      lezen.omschrijvingen.some((o) => o.regel) ? "de kadastrale omschrijving uit de akte" : "",
+      (lezen.overgenomen ?? []).length > 0 ? "de ingeschreven hypotheken uit de hypotheekinformatie" : "",
+    ].filter(Boolean)
+    return {
+      tekst: `${lezen.ai.uitleg} ${zonder.length > 0 ? `Zonder AI ${zonder.length === 1 ? "is" : "zijn"} uit de stukken gehaald: ${zonder.join(" en ")}. De rest is ingevuld met de gegevens van de aanvraag.` : "Het formulier is alleen ingevuld met de gegevens van de aanvraag."} Controleer alle velden voor je opslaat.`,
+      goed: true,
+    }
+  }
   if (lezen.ai && !lezen.ai.ok) {
     // Without the model the omschrijving can still come out of a deed, by rule.
     const zonderAi = lezen.omschrijvingen.some((o) => o.regel)
@@ -139,7 +150,7 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
       )}
       {lezen && lezen.gelezen.length > 0 && (
         <details data-gelezen className="text-sm font-sans text-emerald-800">
-          <summary className="cursor-pointer">Welke stukken zijn gelezen</summary>
+          <summary className="cursor-pointer">{lezen.ai && !lezen.ai.ok && lezen.ai.uit ? "Welke stukken zijn doorzocht zonder AI" : "Welke stukken zijn gelezen"}</summary>
           <ul className="list-disc pl-5 pt-1 space-y-0.5">
             {lezen.gelezen.map((naam) => (
               <li key={naam}>

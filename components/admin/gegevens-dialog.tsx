@@ -212,6 +212,15 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
                   </ul>
                 </section>
               )}
+              {o.aiUit.length > 0 && (
+                <section data-ai-uit className="border border-gray-200 rounded-xl bg-white px-5 py-4">
+                  <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F] mb-1.5">Niet gelezen, want het lezen door de AI staat uit</h4>
+                  <p className="text-[13px] font-sans text-gray-600 mb-1.5">Zonder AI leest het portaal de akte van levering en de hypotheekinformatie van het Kadaster. Deze stukken hebben de AI nodig.</p>
+                  <ul className="text-[13px] font-sans text-gray-700 space-y-1">
+                    {o.aiUit.map((naam) => <li key={naam} className="break-words">{naam}</li>)}
+                  </ul>
+                </section>
+              )}
               {o.nietGelezen.length > 0 && (
                 <section data-niet-gelezen className="border border-amber-200 rounded-xl bg-amber-50 px-5 py-4">
                   <h4 className="text-[15px] font-semibold font-sans text-amber-800 mb-1.5">Niet gelezen</h4>

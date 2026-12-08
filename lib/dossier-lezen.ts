@@ -42,7 +42,8 @@ export function leessoort(name: string, mimeType: string): Leessoort | null {
   return null
 }
 
-export type NietGelezenReden = "soort" | "te_groot" | "te_veel" | "scan" | "fout" | "geen_ruimte" | "ai"
+// "ai_uit": the document needs the model and reading with the model is switched off (lib/ai-lezen.ts).
+export type NietGelezenReden = "soort" | "te_groot" | "te_veel" | "scan" | "fout" | "geen_ruimte" | "ai" | "ai_uit"
 
 export interface NietGelezen {
   naam: string
@@ -56,6 +57,7 @@ export const NIET_GELEZEN_TEKST: Record<NietGelezenReden, string> = {
   te_veel: "er staan meer stukken in de map dan in een keer gelezen worden",
   scan: "het is een scan of foto en die is nog niet gelezen",
   ai: "de AI kon het niet lezen",
+  ai_uit: "het lezen door de AI staat uit",
   fout: "het bestand kon niet worden geopend",
   geen_ruimte: "er was geen ruimte meer voor",
 }
@@ -300,7 +302,8 @@ export interface Leesverslag {
   // photo. Such a document has no text to check anything against.
   scans: string[]
   // null: there was nothing to ask the model about.
-  ai: { ok: true; model: string } | { ok: false; uitleg: string } | null
+  // `uit`: the model was not asked because reading with the model is switched off (lib/ai-lezen.ts).
+  ai: { ok: true; model: string } | { ok: false; uitleg: string; uit?: true } | null
   // Per onderpand whose kadastrale omschrijving came from the documents.
   // `regel`: cut out of a notarial deed by rule, without the model
   // (lib/akte-omschrijving.ts); then `zeker` says whether the start and the

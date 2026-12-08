@@ -20,6 +20,7 @@
 import { adminDb } from "@/lib/firebase-admin"
 import { downloadFile, getMsToken, listFolderFiles } from "@/lib/onedrive-direct"
 import { AI_ONBEREIKBAAR } from "@/lib/ai"
+import { aiLezenAan } from "@/lib/ai-lezen"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import { afbeeldingType, kiesBestanden, MIN_TEKENS_TEKST, NIET_GELEZEN_TEKST, type DossierBestand, type Leessoort, type NietGelezenReden } from "@/lib/dossier-lezen"
 import { akteOmschrijvingen, isAkteVanLevering } from "@/lib/akte-omschrijving"
@@ -154,6 +155,10 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
       return { record: { ...basis, status: "gelezen", soort: "kadaster_hypotheek", zekerheid: 1, velden, wijze: "regel", ...(info.zeker ? {} : { letOp: info.waarom }), gelezenOp: nu() } }
     }
   }
+  // Everything else needs the model. Switched off (lib/ai-lezen.ts): the
+  // document is named as not read, which is no failure, and a run after the
+  // switch is on again reads it.
+  if (!aiLezenAan()) return { record: niet("ai_uit") }
   const uit = await (lezer.lees ?? leesStuk)(bron.bron)
   if (!uit.ok) {
     return { record: niet("ai", uit.uitleg), stop: AI_ONBEREIKBAAR.has(uit.reden) ? uit.uitleg : undefined, aiFout: uit.reden === "fout" }

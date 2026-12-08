@@ -92,6 +92,12 @@ export function GegevensPDF({ naam, overzicht, groepen, gelezenOp }: { naam: str
               {overzicht.herkend.map((h) => <Text key={h.naam} style={s.regel}>{h.naam} ({h.soort})</Text>)}
             </View>
           )}
+          {overzicht.aiUit.length > 0 && (
+            <View style={s.blok}>
+              <Text style={s.lijstKop}>Niet gelezen, want het lezen door de AI staat uit</Text>
+              {overzicht.aiUit.map((naam) => <Text key={naam} style={s.regel}>{naam}</Text>)}
+            </View>
+          )}
           {overzicht.nietGelezen.length > 0 && (
             <View style={s.blok}>
               <Text style={s.lijstKop}>Niet gelezen</Text>

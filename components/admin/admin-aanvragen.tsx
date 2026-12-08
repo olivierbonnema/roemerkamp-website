@@ -12,6 +12,7 @@ import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Ban, FileText } from "
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
 import { GegevensDialog } from "@/components/admin/gegevens-dialog"
+import { AI_LEZEN_UIT_TEKST, aiLezenAan } from "@/lib/ai-lezen"
 import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
 
 interface Aanvraag {
@@ -1381,6 +1382,7 @@ export function AdminAanvragen() {
                         {(ca.analysisStatus === "data_ready" || ca.analysisStatus === "completed") ? "Gegevens opnieuw extraheren" : ca.analysisStatus === "error" ? "Gegevens extraheren (opnieuw)" : "Gegevens extraheren"}
                       </p>
                       <p className="text-xs text-gray-400 font-sans mt-0.5">De stukken in de dossiermap lezen en de gegevens per stuk bewaren. Wat al gelezen is en niet is veranderd, wordt niet opnieuw gelezen.</p>
+                      {!aiLezenAan() && <p data-ai-lezen-uit className="text-xs text-gray-500 font-sans mt-1">{AI_LEZEN_UIT_TEKST} Alleen de akte van levering en de hypotheekinformatie van het Kadaster worden gelezen.</p>}
                     </div>
                   </label>
                 )}

@@ -82,5 +82,15 @@ ok("a real report is one", JSON.stringify(geldigVerslag(vol)) === JSON.stringify
 const oud = { ...vol } as Record<string, unknown>; delete oud.scans
 ok("a report from before scans were read has none", JSON.stringify(geldigVerslag(oud)?.scans) === "[]" && tekst(oud).includes("3 gelezen stukken"))
 
+// Reading with the model switched off (lib/ai-lezen.ts): a choice, not a failure.
+const uit: Leesverslag = { ...leeg, gelezen: ["akte.pdf", "hyp.pdf", "taxatie.pdf"], ai: { ok: false, uit: true, uitleg: "Het lezen van stukken door de AI staat uit." } }
+ok("switched off, nothing found by rule: says so without a warning", eersteRegel(uit).goed && eersteRegel(uit).tekst === "Het lezen van stukken door de AI staat uit. Het formulier is alleen ingevuld met de gegevens van de aanvraag. Controleer alle velden voor je opslaat.", eersteRegel(uit).tekst)
+const uitAkte: Leesverslag = { ...uit, omschrijvingen: [{ adres: "Dorpsstraat 1", letterlijkUit: "akte.pdf", regel: true, zeker: true }] }
+ok("switched off, the omschrijving by rule: named", /Zonder AI is uit de stukken gehaald: de kadastrale omschrijving uit de akte\. De rest is ingevuld met de gegevens van de aanvraag\./.test(eersteRegel(uitAkte).tekst), eersteRegel(uitAkte).tekst)
+const uitBeide: Leesverslag = { ...uitAkte, overgenomen: [{ adres: "Dorpsstraat 1", rang: "2e", aantal: 1, meer: false }] }
+ok("switched off, omschrijving and mortgages by rule: both named", /Zonder AI zijn uit de stukken gehaald: de kadastrale omschrijving uit de akte en de ingeschreven hypotheken uit de hypotheekinformatie\./.test(eersteRegel(uitBeide).tekst), eersteRegel(uitBeide).tekst)
+ok("switched off: the banner does not say the model failed, and the list of documents says they were searched without the model", !/De AI heeft de stukken niet gelezen/.test(tekst(uitBeide)) && /Welke stukken zijn doorzocht zonder AI/.test(tekst(uitBeide)) && !/Welke stukken zijn gelezen/.test(tekst(uitBeide)))
+ok("switched on: the list of documents is called as before", /Welke stukken zijn gelezen/.test(tekst(vol)))
+
 console.log(fails ? `\n${fails} FAILED` : "\nall passed")
 process.exit(fails ? 1 : 0)
