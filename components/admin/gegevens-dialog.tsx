@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import type { StukRecord } from "@/lib/dossier-uitlezen"
-import { DISCLAIMER, overzicht, type StukBlok } from "@/lib/stukken-weergave"
+import { DISCLAIMER, overzicht, perOnderpand, type StukBlok } from "@/lib/stukken-weergave"
 
 // Beheer > Aanvragen: what "Gegevens extraheren" read of the documents of an
 // aanvraag, per document. Route: /api/admin/aanvragen/[id]/stukken. How the
@@ -16,9 +16,15 @@ import { DISCLAIMER, overzicht, type StukBlok } from "@/lib/stukken-weergave"
 // a run that reads every document again, also what was read before, and the
 // window follows it until it is done. The cheaper run, which only reads what
 // is new or changed, stays under "Checks uitvoeren".
+//
+// Several onderpanden (Olivier, 2026-12-08): the documents that are about an
+// onderpand stand under that onderpand, the rest after them
+// (lib/stukken-weergave.ts perOnderpand). With one onderpand nothing changes.
 
 interface Antwoord {
   stukken: StukRecord[]
+  // The addresses of the onderpanden of the aanvraag.
+  onderpanden?: string[]
   gelezenOp: number | null
   over: number
   status: string | null
@@ -132,6 +138,7 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
   }, [onClose])
 
   const o = data ? overzicht(data.stukken) : null
+  const groepen = data && o ? perOnderpand(data.stukken, o, Array.isArray(data.onderpanden) ? data.onderpanden : []) : null
 
   // The same overview as a pdf, made in the browser like the pdf of a check.
   async function download() {
@@ -139,7 +146,7 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
     setBezig(true)
     try {
       const [{ pdf }, { GegevensPDF }] = await Promise.all([import("@react-pdf/renderer"), import("@/lib/generators/gegevens-pdf")])
-      const blob = await pdf(<GegevensPDF naam={naam} overzicht={o} gelezenOp={data.gelezenOp} />).toBlob()
+      const blob = await pdf(<GegevensPDF naam={naam} overzicht={o} groepen={groepen} gelezenOp={data.gelezenOp} />).toBlob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
@@ -186,7 +193,17 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
                   {data.over === 1 ? "Eén stuk is" : `${data.over} stukken zijn`} nog niet aan de beurt gekomen. Kies opnieuw Gegevens extraheren om verder te lezen. Wat al gelezen is, wordt niet opnieuw gelezen.
                 </p>
               )}
-              {o.blokken.map((b) => <Blok key={b.id} blok={b} />)}
+              {groepen ? groepen.map((g) => (
+                <div key={g.titel} data-groep={g.onderpand === null ? "overig" : g.onderpand} className="space-y-3">
+                  <div className="pt-1">
+                    <p className="text-sm font-semibold font-sans text-gray-900">{g.titel}</p>
+                    {g.adres && <p className="text-[13px] font-sans text-gray-500">{g.adres}</p>}
+                  </div>
+                  {g.blokken.length === 0
+                    ? <p data-groep-leeg className="text-[13px] font-sans text-gray-600">Over dit onderpand zijn geen gegevens uit de stukken gelezen.</p>
+                    : g.blokken.map((b) => <Blok key={b.id} blok={b} />)}
+                </div>
+              )) : o.blokken.map((b) => <Blok key={b.id} blok={b} />)}
               {o.herkend.length > 0 && (
                 <section data-herkend className="border border-gray-200 rounded-xl bg-white px-5 py-4">
                   <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F] mb-1.5">Herkend, zonder gegevens om te lezen</h4>
