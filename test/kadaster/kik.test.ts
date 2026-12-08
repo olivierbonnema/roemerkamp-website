@@ -481,7 +481,7 @@ async function main() {
   r = await akte("A1", "tok-admin", LEVERING)
   j = await r.json()
   const akteUrl = new URL(kadaster()[k0]?.url ?? "https://x.test")
-  ok("an akte is ordered at the address for a brondocument: onroerende zaken, the register, deel and nummer", r.status === 200 && kadaster().length === k0 + 1 && akteUrl.pathname === "/kik-inzage/v6/brondocument/deelennummer/2/4/55027/189", akteUrl.pathname)
+  ok("an akte is ordered at the address for a brondocument: the register (4), onroerende zaken (2), deel and nummer", r.status === 200 && kadaster().length === k0 + 1 && akteUrl.pathname === "/kik-inzage/v6/brondocument/deelennummer/4/2/55027/189", akteUrl.pathname)
   ok("with a klantreferentie, and no reeks or formaat when none is asked", (akteUrl.searchParams.get("klantreferentie") || "").length >= 3 && !akteUrl.searchParams.has("reeks") && !akteUrl.searchParams.has("formaat"))
   ok("the file is fetched once from the address the Kadaster gave, with the token", downloads().length === d0 + 1 && downloads()[d0].url === AKTE_ADRES && /^Bearer access-/.test(downloads()[d0].headers.Authorization || ""))
   const dagNu = new Date().toISOString().slice(0, 10)
@@ -518,9 +518,9 @@ async function main() {
   r = await akte("A1", "tok-admin", { register: "4", deel: "2", nummer: "38", reeks: " MDB ", bevestigd: true })
   j = await r.json()
   const oud = new URL(kadaster()[k0]?.url ?? "https://x.test")
-  ok("an old akte with a reeks: typed as text, the reeks goes with the request", r.status === 200 && oud.pathname === "/kik-inzage/v6/brondocument/deelennummer/2/4/2/38" && oud.searchParams.get("reeks") === "MDB" && j.akte.akte === "Hyp4 2/38 MDB" && !!fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-2-38-mdb"))
+  ok("an old akte with a reeks: typed as text, the reeks goes with the request", r.status === 200 && oud.pathname === "/kik-inzage/v6/brondocument/deelennummer/4/2/2/38" && oud.searchParams.get("reeks") === "MDB" && j.akte.akte === "Hyp4 2/38 MDB" && !!fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-2-38-mdb"))
   r = await akte("A1", "tok-admin", { register: 3, deel: 51105, nummer: 173, bevestigd: true })
-  ok("an akte from the register of mortgages", r.status === 200 && new URL(kadaster()[k0 + 1].url).pathname === "/kik-inzage/v6/brondocument/deelennummer/2/3/51105/173")
+  ok("an akte from the register of mortgages", r.status === 200 && new URL(kadaster()[k0 + 1].url).pathname === "/kik-inzage/v6/brondocument/deelennummer/3/2/51105/173")
 
   // The Kadaster refuses or does not answer: nothing is recorded, so it can be tried again.
   const weigering = async (stand: typeof product, status: number, code: string, naam: string) => {
