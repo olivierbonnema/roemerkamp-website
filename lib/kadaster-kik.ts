@@ -340,14 +340,20 @@ export async function haalProduct(
 
 /* ---------- ordering an akte ---------- */
 
-// The code of the Kadaster for the registers of onroerende zaken, the first
-// part of "OZ4 55027/189". The second part is the register: 3 or 4.
-// NOT SEEN IN A REAL ANSWER when this was written (2026-12-08): the
-// specification gives two whole numbers without their meaning. 2 for
-// onroerende zaken is how other software that orders at the Kadaster names
-// it; the register number is in the Kadasterregeling. When the first real
-// order is refused, this is the first place to look.
-const SOORT_REGISTER_ONROERENDE_ZAKEN = 2
+// The address of an akte is /brondocument/deelennummer/{soortRegister}/{registercode}/{deel}/{nummer}.
+// The specification gives the two first parts as whole numbers without their
+// meaning. In the model of the Kadaster (TypeDeelEnNummer):
+//   soortRegister  the kind of deed: 3 (Hyp3, mortgages and seizures) or
+//                  4 (Hyp4, transfers and everything else)
+//   registercode   what the register is about: 2 is onroerende zaken (the
+//                  others are ships and aircraft)
+// So "Onroerende Zaken Hyp4 59356/124" is /4/2/59356/124.
+//
+// The first version (2026-12-08, 11:00) had the two the wrong way round and
+// sent /2/4/...; the Kadaster answered Olivier's first real orders with
+// KIKI_0301 "Gevraagde product kan niet geleverd worden". Fixed the same
+// morning. The value 2 is still not confirmed by a delivered akte.
+const REGISTERCODE_ONROERENDE_ZAKEN = 2
 
 const AKTE_DOWNLOAD_MAX = 40 * 1024 * 1024
 
@@ -385,7 +391,7 @@ export async function haalAkte(
   const query = new URLSearchParams({ klantreferentie: ref.klantreferentie.slice(0, 20) })
   if (ref.gebruikeridentificatie) query.set("gebruikeridentificatie", ref.gebruikeridentificatie.slice(0, 20))
   if (akte.reeks) query.set("reeks", akte.reeks)
-  const url = `${cfg.apiBase}/brondocument/deelennummer/${SOORT_REGISTER_ONROERENDE_ZAKEN}/${akte.register}/${akte.deel}/${akte.nummer}?${query.toString()}`
+  const url = `${cfg.apiBase}/brondocument/deelennummer/${akte.register}/${REGISTERCODE_ONROERENDE_ZAKEN}/${akte.deel}/${akte.nummer}?${query.toString()}`
 
   const haal = async (adres: string, accept: string) => {
     const controller = new AbortController()
