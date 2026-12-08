@@ -23,17 +23,26 @@ export const MAX_TEKENS_TOTAAL = 180_000
 // Less text than this in a whole pdf means it is a scan: pictures of pages.
 export const MIN_TEKENS_TEKST = 40
 
-export type Leessoort = "pdf" | "docx" | "tekst"
+export type Leessoort = "pdf" | "docx" | "tekst" | "afbeelding"
+
+const AFBEELDING: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" }
+
+/** The media type of a photo the model can look at, by the name of the file; "" for anything else. */
+export function afbeeldingType(name: string): string {
+  return AFBEELDING[name.toLowerCase().split(".").pop() || ""] || ""
+}
 
 export function leessoort(name: string, mimeType: string): Leessoort | null {
   const lower = name.toLowerCase()
+  // A photo has no text. It can only be read by letting the model look at it.
+  if (afbeeldingType(name)) return "afbeelding"
   if (lower.endsWith(".pdf") || mimeType === "application/pdf") return "pdf"
   if (lower.endsWith(".docx") || mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "docx"
   if (lower.endsWith(".txt") || lower.endsWith(".eml") || mimeType.startsWith("text/") || mimeType === "message/rfc822") return "tekst"
   return null
 }
 
-export type NietGelezenReden = "soort" | "te_groot" | "te_veel" | "scan" | "fout" | "geen_ruimte"
+export type NietGelezenReden = "soort" | "te_groot" | "te_veel" | "scan" | "fout" | "geen_ruimte" | "ai"
 
 export interface NietGelezen {
   naam: string
@@ -45,7 +54,8 @@ export const NIET_GELEZEN_TEKST: Record<NietGelezenReden, string> = {
   soort: "dit soort bestand kan het portaal niet lezen",
   te_groot: "het bestand is te groot",
   te_veel: "er staan meer stukken in de map dan in een keer gelezen worden",
-  scan: "het is een scan zonder leesbare tekst",
+  scan: "het is een scan of foto en die is nog niet gelezen",
+  ai: "de AI kon het niet lezen",
   fout: "het bestand kon niet worden geopend",
   geen_ruimte: "er was geen ruimte meer voor",
 }
@@ -63,15 +73,21 @@ export function voorrang(name: string): number {
   return i === -1 ? VOORRANG.length : i
 }
 
+// What the portal itself puts in a dossier and is no document of the client:
+// its own markers, and the Gegevensoverzicht it makes from the documents.
+export function eigenBestand(name: string): boolean {
+  return name.startsWith("_") || /^Gegevensoverzicht[- ]/i.test(name)
+}
+
 /**
  * Which files of the folder are read, in which order, and which are left out.
- * Files whose name starts with "_" are markers of the portal itself.
+ * The portal's own files (eigenBestand) are skipped without a word.
  */
-export function kiesBestanden(files: DossierBestand[]): { lezen: (DossierBestand & { soort: Leessoort })[]; nietGelezen: NietGelezen[] } {
+export function kiesBestanden(files: DossierBestand[], max = MAX_BESTANDEN): { lezen: (DossierBestand & { soort: Leessoort })[]; nietGelezen: NietGelezen[] } {
   const nietGelezen: NietGelezen[] = []
   const kandidaten: (DossierBestand & { soort: Leessoort })[] = []
   for (const f of files) {
-    if (f.name.startsWith("_")) continue
+    if (eigenBestand(f.name)) continue
     const soort = leessoort(f.name, f.mimeType || "")
     if (!soort) { nietGelezen.push({ naam: f.name, reden: "soort" }); continue }
     if (f.size >= MAX_BESTAND_BYTES) { nietGelezen.push({ naam: f.name, reden: "te_groot" }); continue }
@@ -81,8 +97,8 @@ export function kiesBestanden(files: DossierBestand[]): { lezen: (DossierBestand
     .map((f, i) => ({ f, i, v: voorrang(f.name) }))
     .sort((a, b) => a.v - b.v || a.i - b.i)
     .map((x) => x.f)
-  for (const f of geordend.slice(MAX_BESTANDEN)) nietGelezen.push({ naam: f.name, reden: "te_veel" })
-  return { lezen: geordend.slice(0, MAX_BESTANDEN), nietGelezen }
+  for (const f of geordend.slice(max)) nietGelezen.push({ naam: f.name, reden: "te_veel" })
+  return { lezen: geordend.slice(0, max), nietGelezen }
 }
 
 /** Masks what may not go to the model: BSN, IBAN and document numbers. */
@@ -247,6 +263,9 @@ export interface Leesverslag {
   gelezen: string[]
   ingekort: string[]
   nietGelezen: NietGelezen[]
+  // The names, out of `gelezen`, of what the model read from a scan or a
+  // photo. Such a document has no text to check anything against.
+  scans: string[]
   // null: there was nothing to ask the model about.
   ai: { ok: true; model: string } | { ok: false; uitleg: string } | null
   // Per onderpand whose kadastrale omschrijving came from the documents.

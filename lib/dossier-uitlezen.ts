@@ -1,0 +1,289 @@
+// "Gegevens extraheren": reads every document in the dossier folder of an
+// aanvraag and keeps, per document, which kind it is and what its fields say.
+//
+// Until 2026-12-08 a separate service did this (lfa-backend on Railway). It
+// has been switched off since June 2026, it looked in the wrong drive, and it
+// kept the fields only inside a pdf, so nothing else could use them. Here the
+// result is kept with the aanvraag, one record per document:
+//
+//   aanvragen/{id}/stukken/{id of the file in SharePoint}
+//
+// What makes this safe to press twice:
+//   - a document that was read before and has not changed is not read again
+//     (same file, same size, same STUK_VERSIE), so a second run costs nothing
+//     for it;
+//   - every document is written the moment it is read, so a run that is cut
+//     off keeps what it had;
+//   - a run stops taking on new documents when its time is nearly up and says
+//     how many are left; the next run picks those up.
+
+import { adminDb } from "@/lib/firebase-admin"
+import { downloadFile, getMsToken, listFolderFiles } from "@/lib/onedrive-direct"
+import { pdfTekst } from "@/lib/pdf-tekst"
+import { afbeeldingType, kiesBestanden, MIN_TEKENS_TEKST, NIET_GELEZEN_TEKST, type DossierBestand, type Leessoort, type NietGelezenReden } from "@/lib/dossier-lezen"
+import { gevuld, leesStuk, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
+import { STUKSOORT, toonLijst, toonWaarde, type Veldwaarde } from "@/lib/stuksoorten"
+
+export const STUKKEN = "stukken"
+export const MAX_STUKKEN = 60
+// A request may run for 300 seconds (maxDuration of the route). No new
+// document is taken on after this long, so the ones that are busy can finish.
+export const BUDGET_MS = 200_000
+const TEGELIJK = 4
+
+export type Leeswijze = "tekst" | "scan" | "afbeelding" | "naam"
+
+/** One document as it is kept with the aanvraag. */
+export interface StukRecord {
+  itemId: string
+  naam: string
+  grootte: number
+  versie: number
+  status: "gelezen" | "niet_gelezen"
+  // gelezen
+  soort?: string
+  zekerheid?: number
+  velden?: Record<string, Veldwaarde>
+  wijze?: Leeswijze
+  ingekort?: boolean
+  model?: string
+  // niet_gelezen
+  reden?: NietGelezenReden
+  uitleg?: string
+  gelezenOp: number
+}
+
+export function leesRecord(id: string, d: Record<string, unknown> | undefined): StukRecord | null {
+  if (!d || typeof d.naam !== "string" || (d.status !== "gelezen" && d.status !== "niet_gelezen")) return null
+  return { ...(d as unknown as StukRecord), itemId: id }
+}
+
+// The id of a file in SharePoint as the id of a record. A slash cannot be in
+// an id of Firestore.
+export const recordId = (itemId: string) => itemId.replace(/\//g, "_")
+
+type Keuze = DossierBestand & { soort: Leessoort }
+
+// What one document is read from: its text, or the document itself when it
+// has none. `reden` when it cannot be read at all.
+async function bronVan(buffer: Buffer, file: Keuze): Promise<{ bron: Bron; wijze: Leeswijze } | { reden: NietGelezenReden }> {
+  if (file.soort === "afbeelding") {
+    if (buffer.length > MAX_AFBEELDING_BYTES) return { reden: "te_groot" }
+    return { bron: { naam: file.name, bijlage: { soort: "afbeelding", mediaType: afbeeldingType(file.name), data: buffer } }, wijze: "afbeelding" }
+  }
+  if (file.soort === "pdf") {
+    const uit = await pdfTekst(buffer)
+    if (!uit.ok) return { reden: "fout" }
+    if (uit.tekst.replace(/\s/g, "").length >= MIN_TEKENS_TEKST) return { bron: { naam: file.name, tekst: uit.tekst }, wijze: "tekst" }
+    // A scan: pictures of pages. The model looks at the pages themselves.
+    if (buffer.length > MAX_SCAN_BYTES || uit.paginas > MAX_SCAN_PAGINAS) return { reden: "te_groot" }
+    return { bron: { naam: file.name, bijlage: { soort: "pdf", mediaType: "application/pdf", data: buffer } }, wijze: "scan" }
+  }
+  let tekst = ""
+  if (file.soort === "docx") {
+    const mammoth = await import("mammoth")
+    tekst = (await mammoth.extractRawText({ buffer })).value || ""
+  } else {
+    tekst = buffer.toString("utf-8")
+  }
+  return tekst.trim() ? { bron: { naam: file.name, tekst }, wijze: "tekst" } : { reden: "fout" }
+}
+
+export interface Lezer {
+  // Fetches one file of the dossier.
+  haal: (itemId: string) => Promise<Buffer>
+  lees?: (bron: Bron) => Promise<StukUitkomst>
+  nu?: () => number
+}
+
+/**
+ * Reads one file and returns its record. Never throws. `stop` is set when the
+ * model cannot be asked at all, so the caller does not try the next document.
+ */
+export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ record: StukRecord; stop?: string }> {
+  const nu = lezer.nu ?? Date.now
+  const basis = { itemId: file.id, naam: file.name, grootte: file.size, versie: STUK_VERSIE }
+  const niet = (reden: NietGelezenReden, uitleg = NIET_GELEZEN_TEKST[reden]): StukRecord => ({ ...basis, status: "niet_gelezen", reden, uitleg, gelezenOp: nu() })
+
+  const bekend = soortUitNaam(file.name)
+  // Known by its name and nothing to read: a map, or the summary of the
+  // application, whose content the aanvraag already has.
+  if (bekend && STUKSOORT[bekend].velden.length === 0) {
+    return { record: { ...basis, status: "gelezen", soort: bekend, zekerheid: 1, velden: {}, wijze: "naam", gelezenOp: nu() } }
+  }
+  let bron: Awaited<ReturnType<typeof bronVan>>
+  try {
+    bron = await bronVan(await lezer.haal(file.id), file)
+  } catch (err) {
+    console.error("[dossier-uitlezen] a document could not be opened:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
+    return { record: niet("fout") }
+  }
+  if ("reden" in bron) return { record: niet(bron.reden) }
+  const uit = await (lezer.lees ?? leesStuk)(bron.bron)
+  if (!uit.ok) {
+    const stop = uit.reden === "model" || uit.reden === "sleutel" || uit.reden === "druk" ? uit.uitleg : undefined
+    return { record: niet("ai", uit.uitleg), stop }
+  }
+  return {
+    record: { ...basis, status: "gelezen", soort: uit.soort, zekerheid: uit.zekerheid, velden: uit.velden, wijze: bron.wijze, ingekort: uit.ingekort, model: uit.model, gelezenOp: nu() },
+  }
+}
+
+/** Whether a record still stands for this file: read, with these kinds, and the file has not changed. */
+export function nogGeldig(r: StukRecord | null | undefined, file: { name: string; size: number }): r is StukRecord {
+  return !!r && r.status === "gelezen" && r.versie === STUK_VERSIE && r.grootte === file.size && r.naam === file.name
+}
+
+/**
+ * What was read from a document as lines of text: the kind, then every field
+ * that holds something under its Dutch name. This is how a scan takes part in
+ * the pre-fill of a termsheet, which works on text.
+ */
+export function stukAlsTekst(r: StukRecord): string {
+  const soort = STUKSOORT[r.soort || ""]
+  if (!soort || !r.velden) return ""
+  const regels = [`Soort stuk: ${soort.naam}`]
+  for (const v of soort.velden) {
+    const w = r.velden[v.sleutel]
+    if (v.soort === "lijst") {
+      if (!Array.isArray(w)) continue
+      const rijen = toonLijst(v, w)
+      regels.push(rijen.length ? `${v.naam}:\n${rijen.map((x) => `  - ${x}`).join("\n")}` : `${v.naam}: geen`)
+    } else {
+      const t = toonWaarde(v, w)
+      if (t) regels.push(`${v.naam}: ${t}`)
+    }
+  }
+  return regels.join("\n")
+}
+
+export interface Uitkomst {
+  ok: boolean
+  // How many documents there are, how many of them hold fields, how many were
+  // read in this run, how many are left for a next run.
+  totaal: number
+  metGegevens: number
+  nieuwGelezen: number
+  over: number
+  fout?: string
+}
+
+/**
+ * Reads the dossier of an aanvraag and sets the status on the aanvraag. Never
+ * throws: whatever goes wrong ends as a status the screen can show.
+ */
+export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => number; budgetMs?: number; lees?: Lezer["lees"]; opnieuw?: boolean } = {}): Promise<Uitkomst> {
+  const nu = opties.nu ?? Date.now
+  const start = nu()
+  const aanvraag = adminDb.collection("aanvragen").doc(aanvraagId)
+  const klaar = async (uit: Uitkomst): Promise<Uitkomst> => {
+    try {
+      await aanvraag.update(uit.ok
+        ? {
+            analysisStatus: "data_ready",
+            analysisError: null,
+            documentsProcessed: uit.totaal,
+            documentsExtracted: uit.metGegevens,
+            analysisRest: uit.over,
+            analysisProcessingTime: Math.round((nu() - start) / 100) / 10,
+            analysisReadyAt: nu(),
+            // The Gegevensoverzicht is now a window in the portal, not a pdf of the old service.
+            dossierUrl: null,
+            dossierFile: null,
+          }
+        : { analysisStatus: "error", analysisError: uit.fout || "Het uitlezen van de stukken is niet gelukt." })
+    } catch (err) {
+      console.error("[dossier-uitlezen] the status could not be written:", err instanceof Error ? err.message : "unknown")
+    }
+    return uit
+  }
+  const mislukt = (fout: string, deel: Partial<Uitkomst> = {}) => klaar({ ok: false, totaal: 0, metGegevens: 0, nieuwGelezen: 0, over: 0, ...deel, fout })
+
+  try {
+    const snap = await aanvraag.get()
+    if (!snap.exists) return { ok: false, totaal: 0, metGegevens: 0, nieuwGelezen: 0, over: 0, fout: "Aanvraag niet gevonden." }
+    const folderId = String(snap.data()?.driveFolderId || "")
+    if (!folderId) return mislukt("Deze aanvraag heeft geen dossiermap.")
+
+    let token: string
+    let keuze: ReturnType<typeof kiesBestanden>
+    try {
+      token = await getMsToken()
+      keuze = kiesBestanden(await listFolderFiles(token, folderId), MAX_STUKKEN)
+    } catch (err) {
+      console.error("[dossier-uitlezen] the dossier folder could not be listed:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
+      return mislukt("De dossiermap in SharePoint kon niet worden geopend. Probeer het later opnieuw.")
+    }
+    if (keuze.lezen.length === 0 && keuze.nietGelezen.length === 0) return mislukt("Er staan geen stukken in de dossiermap.")
+
+    const stukken = aanvraag.collection(STUKKEN)
+    const bestaand = new Map<string, StukRecord>()
+    for (const d of (await stukken.get()).docs) {
+      const r = leesRecord(d.id, d.data())
+      if (r) bestaand.set(d.id, r)
+    }
+
+    const records = new Map<string, StukRecord>()
+    // The files nothing can be done with are recorded too, so the overview
+    // names them instead of leaving them out.
+    const namen = new Map(keuze.lezen.map((f) => [f.name, f.id]))
+    const lezer: Lezer = { haal: (id) => downloadFile(token, id), lees: opties.lees, nu }
+    const teLezen: Keuze[] = []
+    for (const f of keuze.lezen) {
+      const oud = bestaand.get(recordId(f.id))
+      if (!opties.opnieuw && nogGeldig(oud, f)) records.set(recordId(f.id), oud)
+      else teLezen.push(f)
+    }
+
+    let nieuwGelezen = 0
+    let stop = ""
+    let volgende = 0
+    const af = new Set<string>()
+    const werker = async () => {
+      while (volgende < teLezen.length) {
+        if (stop || nu() - start > (opties.budgetMs ?? BUDGET_MS)) return
+        const file = teLezen[volgende++]
+        const uit = await leesBestandUit(file, lezer)
+        // "The model cannot be asked at all" says nothing about this
+        // document: it is not recorded, so the next run tries it again.
+        if (uit.stop) { stop = uit.stop; continue }
+        af.add(file.id)
+        records.set(recordId(file.id), uit.record)
+        if (uit.record.status === "gelezen") nieuwGelezen++
+        // Written at once: a run that is cut off keeps what it had.
+        try { await stukken.doc(recordId(file.id)).set(uit.record) } catch (err) {
+          console.error("[dossier-uitlezen] a record could not be written:", err instanceof Error ? err.message : "unknown")
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: TEGELIJK }, werker))
+    const over = teLezen.filter((f) => !af.has(f.id)).length
+
+    // Files that were left out by kiesBestanden (a kind the portal cannot
+    // read, too large, too many). They have no id here: recorded under their name.
+    const overig = keuze.nietGelezen.filter((n) => !namen.has(n.naam))
+    for (const n of overig) {
+      const id = `naam-${Buffer.from(n.naam).toString("hex").slice(0, 120)}`
+      const record: StukRecord = { itemId: id, naam: n.naam, grootte: 0, versie: STUK_VERSIE, status: "niet_gelezen", reden: n.reden, uitleg: NIET_GELEZEN_TEKST[n.reden], gelezenOp: nu() }
+      records.set(id, record)
+      try { await stukken.doc(id).set(record) } catch { /* shown next time */ }
+    }
+
+    // A record of a file that is no longer in the folder goes away.
+    {
+      const blijft = new Set([...keuze.lezen.map((f) => recordId(f.id)), ...overig.map((n) => `naam-${Buffer.from(n.naam).toString("hex").slice(0, 120)}`)])
+      for (const id of bestaand.keys()) {
+        if (!blijft.has(id)) { try { await stukken.doc(id).delete() } catch { /* next time */ } }
+      }
+    }
+
+    const alle = [...records.values()]
+    const metGegevens = alle.filter((r) => r.status === "gelezen" && r.velden && gevuld(r.velden) > 0).length
+    const totaal = keuze.lezen.length + overig.length
+    if (stop) return klaar({ ok: false, totaal, metGegevens, nieuwGelezen, over, fout: nieuwGelezen ? `${stop} ${nieuwGelezen} ${nieuwGelezen === 1 ? "stuk is" : "stukken zijn"} wel gelezen.` : stop })
+    return klaar({ ok: true, totaal, metGegevens, nieuwGelezen, over })
+  } catch (err) {
+    console.error("[dossier-uitlezen] failed:", err instanceof Error ? err.message.slice(0, 300) : "unknown")
+    return mislukt("Het uitlezen van de stukken is niet gelukt. Probeer het opnieuw.")
+  }
+}

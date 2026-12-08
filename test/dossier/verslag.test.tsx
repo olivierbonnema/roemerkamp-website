@@ -14,11 +14,12 @@ const ok = (label: string, cond: boolean, extra = "") => {
 const html = (lezen: unknown) => renderToStaticMarkup(<PrefillVerslag lezen={lezen} />)
 const tekst = (lezen: unknown) => html(lezen).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim()
 
-const leeg: Leesverslag = { gelezen: [], ingekort: [], nietGelezen: [], ai: null, omschrijvingen: [], kadaster: [] }
+const leeg: Leesverslag = { gelezen: [], ingekort: [], nietGelezen: [], scans: [], ai: null, omschrijvingen: [], kadaster: [] }
 const vol: Leesverslag = {
   gelezen: ["Kadaster Akte Hyp4 12345-67.pdf", "taxatie.pdf", "paspoort.pdf"],
   ingekort: ["taxatie.pdf"],
-  nietGelezen: [{ naam: "ID scan.pdf", reden: "scan" }, { naam: "foto.jpg", reden: "soort" }],
+  nietGelezen: [{ naam: "ID scan.pdf", reden: "scan" }, { naam: "cijfers.xlsx", reden: "soort" }],
+  scans: ["paspoort.pdf"],
   ai: { ok: true, model: "model-x" },
   omschrijvingen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: "Kadaster Akte Hyp4 12345-67.pdf" }, { adres: "Kerkweg 12, Voorbeeldstad", letterlijkUit: null }],
   kadaster: [{
@@ -46,7 +47,10 @@ ok("owner, parcel and mortgage of the Kadaster are shown", t.includes("Dorpsstra
 ok("a beslag without a name or amount is still shown", t.includes("Beslag: Ontvanger"))
 ok("no mortgage and no beslag is said in words", t.includes("Geen hypotheken ingeschreven") && t.includes("Geen beslagen ingeschreven"))
 ok("it says the mortgages are not in the termsheet", t.includes("Deze hypotheken staan niet in de termsheet."))
-ok("documents that were not read are named with the reason", t.includes("Niet gelezen: ID scan.pdf (het is een scan zonder leesbare tekst); foto.jpg (dit soort bestand kan het portaal niet lezen)."))
+ok("documents that were not read are named with the reason", t.includes("Niet gelezen: ID scan.pdf (het is een scan of foto en die is nog niet gelezen); cijfers.xlsx (dit soort bestand kan het portaal niet lezen)."))
+ok("a document the model read from a scan is marked in the list", t.includes("paspoort.pdf (scan of foto, gelezen door de AI)"))
+const uitScan = tekst({ ...vol, scans: ["Kadaster Akte Hyp4 12345-67.pdf"] })
+ok("an omschrijving that comes from a scanned akte asks for a check by hand, and is not called a literal copy", uitScan.includes("Let op: de kadastrale omschrijving van Dorpsstraat 1, Voorbeeldstad komt uit Kadaster Akte Hyp4 12345-67.pdf. Dat is een scan die door de AI is gelezen. Leg hem naast de akte.") && !uitScan.includes("is letterlijk overgenomen"))
 ok("the documents that were read are listed, a cut one marked", /Welke stukken zijn gelezen/.test(t) && t.includes("taxatie.pdf (alleen het eerste deel)") && !t.includes("paspoort.pdf (alleen"))
 ok("the name of the model is not on the screen", !t.includes("model-x"))
 ok("no dashes in any sentence", !/[\u2013\u2014]/.test(t + tekst(kapot) + tekst(leeg) + tekst(null)))
@@ -56,7 +60,9 @@ ok("an empty report shows one line and nothing else", html(leeg).match(/<p/g)?.l
 /* ---------- something else in the session storage ---------- */
 ok("something that is no report is treated as none", geldigVerslag({ gelezen: "x" }) === null && geldigVerslag(null) === null && geldigVerslag("x") === null && geldigVerslag({ ...vol, kadaster: [{ adres: "x" }] }) === null)
 ok("and the banner does not break on it", tekst({ gelezen: 5, kadaster: "x" }) === eersteRegel(null).tekst && tekst(undefined) === eersteRegel(null).tekst)
-ok("a real report is one", geldigVerslag(vol) === vol)
+ok("a real report is one", JSON.stringify(geldigVerslag(vol)) === JSON.stringify(vol))
+const oud = { ...vol } as Record<string, unknown>; delete oud.scans
+ok("a report from before scans were read has none", JSON.stringify(geldigVerslag(oud)?.scans) === "[]" && tekst(oud).includes("3 gelezen stukken"))
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed")
 process.exit(fails ? 1 : 0)

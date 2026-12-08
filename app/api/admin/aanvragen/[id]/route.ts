@@ -30,6 +30,15 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const doc = await adminDb.collection("aanvragen").doc(id).get()
     const naam = doc.exists ? doc.data()?.naam || "Onbekend" : "Onbekend"
 
+    // What was read from its documents goes with it (lib/dossier-uitlezen.ts).
+    // Deleting the aanvraag itself does not remove what hangs under it.
+    try {
+      const stukken = await adminDb.collection("aanvragen").doc(id).collection("stukken").get()
+      await Promise.all(stukken.docs.map((d) => d.ref.delete()))
+    } catch (err) {
+      console.error("[admin/aanvragen] removing the read documents failed:", err instanceof Error ? err.message : "unknown")
+    }
+
     await adminDb.collection("aanvragen").doc(id).delete()
 
     await logActivity({

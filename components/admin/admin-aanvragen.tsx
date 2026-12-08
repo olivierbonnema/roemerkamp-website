@@ -11,6 +11,7 @@ import { actueleCondities, fmtBedrag, fmtPct, type TermsheetStand } from "@/lib/
 import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Ban, FileText } from "lucide-react"
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
+import { GegevensDialog } from "@/components/admin/gegevens-dialog"
 import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
 
 interface Aanvraag {
@@ -70,6 +71,10 @@ interface Aanvraag {
   documentsProcessed?: number
   analysisError?: string
   dossierUrl?: string
+  // Set by "Gegevens extraheren" in the portal itself (lib/dossier-uitlezen.ts):
+  // when the documents were read, and how many are left for a next run.
+  analysisReadyAt?: number
+  analysisRest?: number
   // Reputation scan fields
   reputationScanStatus?: string
   reputationScanError?: string
@@ -86,10 +91,10 @@ const STATUS_LABELS: Record<string, { label: string; color: string; bg: string }
 }
 
 const AI_STATUS_LABELS: Record<string, { label: string; color: string; bg: string; icon: string }> = {
-  analyzing:  { label: "Wordt geanalyseerd", color: "#92400E", bg: "#FFFBEB", icon: "⏳" },
+  analyzing:  { label: "Stukken worden gelezen", color: "#92400E", bg: "#FFFBEB", icon: "⏳" },
   completed:  { label: "Analyse klaar",      color: "#065F46", bg: "#ECFDF5", icon: "✅" },
   data_ready: { label: "Gegevens klaar",     color: "#065F46", bg: "#ECFDF5", icon: "📄" },
-  error:      { label: "Analyse mislukt",    color: "#991B1B", bg: "#FEF2F2", icon: "❌" },
+  error:      { label: "Stukken lezen mislukt", color: "#991B1B", bg: "#FEF2F2", icon: "❌" },
 }
 
 const SCAN_STATUS_LABELS: Record<string, { label: string; color: string; bg: string; icon: string }> = {
@@ -222,6 +227,8 @@ export function AdminAanvragen() {
   const [extraText, setExtraText] = useState("")
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([])
   const [scanDetailId, setScanDetailId] = useState<string | null>(null)
+  // The aanvraag whose window "Gegevens uit de stukken" is open.
+  const [gegevens, setGegevens] = useState<Aanvraag | null>(null)
   const [triggeringAnalysis, setTriggeringAnalysis] = useState<string | null>(null)
   const [retryingScan, setRetryingScan] = useState<string | null>(null)
   const [scanErrorModal, setScanErrorModal] = useState<{ title: string; message: string; link?: { url: string; label: string } } | null>(null)
@@ -1008,6 +1015,7 @@ export function AdminAanvragen() {
                   <span>📄 Gegevensoverzicht klaar</span>
                   <span>{a.documentsProcessed ?? 0} documenten verwerkt</span>
                   <span>{a.analysisProcessingTime ? `${a.analysisProcessingTime}s` : ""}</span>
+                  {a.analysisRest ? <span data-analysis-rest className="text-amber-700">nog {a.analysisRest} te lezen</span> : null}
                 </div>
               </div>
             )}
@@ -1111,7 +1119,18 @@ export function AdminAanvragen() {
                     </div>
                   ) : null}
 
-                  {a.analysisStatus === "data_ready" && (a.dossierUrl || a.driveFolderUrl) && (
+                  {/* What the portal itself read is shown in a window; an overview the old
+                      service made (a pdf in the dossier) keeps its link. */}
+                  {a.analysisReadyAt ? (
+                    <button
+                      data-gegevens-knop
+                      onClick={() => { touch(a); setGegevens(a) }}
+                      className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#311E86] text-white hover:bg-[#26175e] transition-colors"
+                    >
+                      Gegevens bekijken
+                    </button>
+                  ) : null}
+                  {!a.analysisReadyAt && a.analysisStatus === "data_ready" && (a.dossierUrl || a.driveFolderUrl) && (
                     <a
                       href={a.dossierUrl || a.driveFolderUrl}
                       target="_blank"
@@ -1213,6 +1232,10 @@ export function AdminAanvragen() {
           </div>
         )
       })}
+
+      {gegevens && (
+        <GegevensDialog aanvraagId={gegevens.id} naam={gegevens.bedrijfsnaam || gegevens.naam} onClose={() => setGegevens(null)} />
+      )}
 
       {kadaster && (
         <KadasterDialog aanvraagId={kadaster.aanvraag.id} naam={kadaster.aanvraag.bedrijfsnaam || kadaster.aanvraag.naam} klaarzetten={kadaster.klaarzetten} onClose={() => setKadaster(null)} />
@@ -1351,7 +1374,7 @@ export function AdminAanvragen() {
                       <p className="text-sm font-medium font-sans text-gray-900">
                         {(ca.analysisStatus === "data_ready" || ca.analysisStatus === "completed") ? "Gegevens opnieuw extraheren" : ca.analysisStatus === "error" ? "Gegevens extraheren (opnieuw)" : "Gegevens extraheren"}
                       </p>
-                      <p className="text-xs text-gray-400 font-sans mt-0.5">Documenten classificeren en gegevens extraheren (geen analyse)</p>
+                      <p className="text-xs text-gray-400 font-sans mt-0.5">De stukken in de dossiermap lezen en de gegevens per stuk bewaren. Wat al gelezen is en niet is veranderd, wordt niet opnieuw gelezen.</p>
                     </div>
                   </label>
                 )}

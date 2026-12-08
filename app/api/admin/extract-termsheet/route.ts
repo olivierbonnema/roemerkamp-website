@@ -9,8 +9,9 @@ import { AI_UITLEG, vraagAi } from "@/lib/ai"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import {
   kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, MIN_TEKENS_TEKST,
-  type GelezenObject, type KadasterFeiten, type Leessoort, type Leesverslag, type NietGelezen, type Stuk,
+  type GelezenObject, type KadasterFeiten, type Leessoort, type Leesverslag, type NietGelezen, type NietGelezenReden, type Stuk,
 } from "@/lib/dossier-lezen"
+import { leesBestandUit, leesRecord, nogGeldig, recordId, stukAlsTekst, STUKKEN } from "@/lib/dossier-uitlezen"
 import { LEGAL_NAME } from "@/lib/company"
 import { buildExtraAflossen } from "@/lib/generators/form-defaults"
 import { applyQuoteToTermsheet } from "@/lib/generators/quote-to-termsheet"
@@ -40,20 +41,53 @@ async function extractTextFromDocx(buffer: Buffer): Promise<string> {
   return result.value || ""
 }
 
-// The text of one document, or why there is none. A pdf with (almost) no text
-// is a scan: pictures of pages, which this route does not read.
-async function leesBestand(buffer: Buffer, soort: Leessoort): Promise<{ tekst: string } | { reden: "scan" | "fout" }> {
+// How many scans or photos one pre-fill lets the model look at. The rest is
+// named as not read; "Gegevens extraheren" reads them all, and what it read is
+// used here without asking the model again.
+const MAX_SCANS = 4
+
+interface Scans {
+  over: number
+  // The records of what was read before (lib/dossier-uitlezen.ts); null for a
+  // file the adviser added in the window, which is not in the dossier.
+  stukken: FirebaseFirestore.CollectionReference | null
+}
+
+type Bestand = { name: string; id: string; size: number; mimeType: string; soort: Leessoort }
+type Gelezen = { tekst: string; scan?: true } | { reden: NietGelezenReden }
+
+// A scan or a photo has no text. The model looks at the document itself and
+// reads its fields (Olivier, 2026-12-08: scans may go to the model); those
+// fields, as lines of text, are what the pre-fill then works with. Nothing in
+// a scan can be masked before the model sees it; what comes back is masked.
+async function leesScan(buffer: Buffer, file: Bestand, scans: Scans): Promise<Gelezen> {
+  const ref = file.id && scans.stukken ? scans.stukken.doc(recordId(file.id)) : null
+  if (ref) {
+    const oud = leesRecord(ref.id, (await ref.get()).data())
+    if (nogGeldig(oud, file)) return { tekst: stukAlsTekst(oud), scan: true }
+  }
+  if (scans.over <= 0) return { reden: "scan" }
+  scans.over--
+  const uit = await leesBestandUit(file, { haal: async () => buffer })
+  if (uit.record.status !== "gelezen") return { reden: uit.record.reden ?? "ai" }
+  if (ref) await ref.set(uit.record).catch(() => {})
+  return { tekst: stukAlsTekst(uit.record), scan: true }
+}
+
+// The text of one document, or why there is none.
+async function leesBestand(buffer: Buffer, file: Bestand, scans: Scans): Promise<Gelezen> {
   try {
-    if (soort === "pdf") {
+    if (file.soort === "afbeelding") return await leesScan(buffer, file, scans)
+    if (file.soort === "pdf") {
       const uit = await pdfTekst(buffer)
       if (!uit.ok) {
         console.error("extract-termsheet: a pdf could not be read:", uit.fout)
         return { reden: "fout" }
       }
-      return uit.tekst.replace(/\s/g, "").length < MIN_TEKENS_TEKST ? { reden: "scan" } : { tekst: uit.tekst }
+      return uit.tekst.replace(/\s/g, "").length < MIN_TEKENS_TEKST ? await leesScan(buffer, file, scans) : { tekst: uit.tekst }
     }
-    const tekst = soort === "docx" ? await extractTextFromDocx(buffer) : buffer.toString("utf-8")
-    return tekst.trim() ? { tekst } : { reden: "scan" }
+    const tekst = file.soort === "docx" ? await extractTextFromDocx(buffer) : buffer.toString("utf-8")
+    return tekst.trim() ? { tekst } : { reden: "fout" }
   } catch (err) {
     console.error("extract-termsheet: a document could not be read:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
     return { reden: "fout" }
@@ -403,13 +437,19 @@ export async function POST(req: NextRequest) {
     const nietGelezen: NietGelezen[] = []
     const dossierNamen: string[] = []
 
+    // The names, as in `gelezen`, of what was read from a scan or a photo.
+    const scans: string[] = []
+    const scanTeller: Scans = { over: MAX_SCANS, stukken: null }
+
     // Documents the adviser added in the window itself go first.
     for (const uf of uploadedFiles) {
       const keuze = kiesBestanden([{ name: uf.name, id: "", mimeType: uf.mimeType || "", size: uf.buffer.length }])
       if (!keuze.lezen.length) { nietGelezen.push(...keuze.nietGelezen); continue }
-      const uit = await leesBestand(uf.buffer, keuze.lezen[0].soort)
-      if ("tekst" in uit) gelezen.push({ naam: `${uf.name} (toegevoegd)`, tekst: uit.tekst })
-      else nietGelezen.push({ naam: uf.name, reden: uit.reden })
+      const uit = await leesBestand(uf.buffer, keuze.lezen[0], scanTeller)
+      if ("tekst" in uit) {
+        gelezen.push({ naam: `${uf.name} (toegevoegd)`, tekst: uit.tekst })
+        if (uit.scan) scans.push(`${uf.name} (toegevoegd)`)
+      } else nietGelezen.push({ naam: uf.name, reden: uit.reden })
     }
 
     if (aanvraag.driveFolderId) {
@@ -417,12 +457,13 @@ export async function POST(req: NextRequest) {
         const msToken = await getMsToken()
         const keuze = kiesBestanden(await listFolderFiles(msToken, aanvraag.driveFolderId as string))
         nietGelezen.push(...keuze.nietGelezen)
+        scanTeller.stukken = adminDb.collection("aanvragen").doc(aanvraagId).collection(STUKKEN)
         // A few at a time: a full dossier is thirty downloads.
         for (let i = 0; i < keuze.lezen.length; i += 4) {
           const groep = keuze.lezen.slice(i, i + 4)
           const uitkomsten = await Promise.all(groep.map(async (file) => {
             try {
-              return await leesBestand(await downloadFile(msToken, file.id), file.soort)
+              return await leesBestand(await downloadFile(msToken, file.id), file, scanTeller)
             } catch (err) {
               console.error("extract-termsheet: a document could not be fetched:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
               return { reden: "fout" as const }
@@ -430,8 +471,10 @@ export async function POST(req: NextRequest) {
           }))
           groep.forEach((file, j) => {
             const uit = uitkomsten[j]
-            if ("tekst" in uit) { gelezen.push({ naam: file.name, tekst: uit.tekst }); dossierNamen.push(file.name) }
-            else nietGelezen.push({ naam: file.name, reden: uit.reden })
+            if ("tekst" in uit) {
+              gelezen.push({ naam: file.name, tekst: uit.tekst }); dossierNamen.push(file.name)
+              if (uit.scan) scans.push(file.name)
+            } else nietGelezen.push({ naam: file.name, reden: uit.reden })
           })
         }
       } catch (err) {
@@ -628,6 +671,7 @@ export async function POST(req: NextRequest) {
           gelezen: samen.stukken.map((st) => st.naam),
           ingekort: samen.ingekort,
           nietGelezen,
+          scans: scans.filter((naam) => samen.stukken.some((st) => st.naam === naam)),
           ai,
           omschrijvingen,
           kadaster,

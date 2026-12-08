@@ -1,9 +1,9 @@
 // The pre-fill of a termsheet reads the dossier: the real route handler
-// (app/api/admin/extract-termsheet), the real asking of the model (lib/ai.ts),
-// "Gegevens extraheren" (app/api/admin/trigger-analysis) and the list of
-// aanvragen, against the in-memory database, a stand-in for SharePoint, a
-// stand-in for the model and a stand-in for reading a pdf. No request leaves
-// this test. Every name, address, parcel and number is made up.
+// (app/api/admin/extract-termsheet), the real asking of the model (lib/ai.ts)
+// and the list of aanvragen, against the in-memory database, a stand-in for
+// SharePoint, a stand-in for the model and a stand-in for reading a pdf. No
+// request leaves this test. Every name, address, parcel and number is made up.
+// "Gegevens extraheren" itself is tested in test/dossier/uitlezen.test.ts.
 //
 // Run from the repo root:
 //   npx tsx --tsconfig test/dossier/tsconfig.json test/dossier/route.test.ts
@@ -18,16 +18,16 @@
 //   4. Mortgages the Kadaster has now are shown as facts and not put in the
 //      termsheet as lenders that stay.
 //   5. A document that was not read is named with the reason.
-//   6. "Gegevens extraheren" says so when the service is off, and an aanvraag
-//      that hung on "analyzing" is freed.
+//   6. A scan or a photo is read by letting the model look at it, a few per
+//      run, once: what was read is kept and used the next time.
+//   7. An aanvraag that hung on "analyzing" is freed.
 import "../concepten/harness/setup"
 import { fakeDb } from "../concepten/harness/fake-firestore"
 import { activity } from "../concepten/harness/stubs/activity-log"
 import { fakeDrive } from "../concepten/harness/fake-graph"
-import { sdk, fout, tekst } from "./stubs/anthropic"
+import { sdk, fout, tekst, type Call } from "./stubs/anthropic"
 import { AI_MODELLEN, vraagAi } from "../../lib/ai"
 import { POST as extract } from "../../app/api/admin/extract-termsheet/route"
-import { POST as trigger } from "../../app/api/admin/trigger-analysis/route"
 import { GET as lijst } from "../../app/api/admin/aanvragen/route"
 
 let fails = 0
@@ -40,8 +40,6 @@ const eq = (label: string, got: unknown, want: unknown) => ok(label, JSON.string
 interface Bestand { id: string; name: string; size?: number; mime?: string; inhoud: string; kapot?: boolean }
 let map: Bestand[] = []
 let mapKapot = false
-let railway: "uit" | "aan" | "onbereikbaar" = "uit"
-const railwayCalls: unknown[] = []
 const downloads: string[] = []
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
@@ -59,11 +57,6 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!b || b.kapot) return new Response("", { status: 404 })
       return new Response(b.inhoud, { status: 200 })
     }
-  }
-  if (u.host === "web-production-bcfbf.up.railway.app") {
-    railwayCalls.push(JSON.parse(String(init?.body || "{}")))
-    if (railway === "onbereikbaar") throw new TypeError("fetch failed")
-    return railway === "aan" ? new Response('{"status":"processing"}', { status: 202 }) : new Response("Not Found", { status: 404 })
   }
   return fakeDrive.fetch(input, init)
 }) as typeof fetch
@@ -95,8 +88,9 @@ const AANVRAAG = {
 }
 
 async function seed(over: Record<string, unknown> = {}) {
-  fakeDb.reset(); sdk.reset(); activity.length = 0; downloads.length = 0; railwayCalls.length = 0
-  map = dossier(); mapKapot = false; railway = "uit"
+  fakeDb.reset(); sdk.reset(); activity.length = 0; downloads.length = 0
+  map = dossier(); mapKapot = false; stuk = paspoort
+  sdk.antwoord = pre(() => tekst("{}"))
   await fakeDb.collection("aanvragen").doc("a1").set({ ...AANVRAAG, ...over })
 }
 
@@ -123,6 +117,16 @@ const ANTWOORD = {
   receivedDocuments: ["Bewijs van eigendom object 1"],
 }
 
+// The model gets two kinds of question: one document to read (with the fixed
+// instruction, lib/stuk-lezen.ts) and the pre-fill itself. `pre` answers the
+// second with what the test gives and the first with `stuk`.
+const paspoort = () => tekst(JSON.stringify({ type: "passport", confidence: 0.93, fields: { document_type: "passport", full_name: "Jan Jansen", date_of_birth: "1979-03-14", document_number: "NWH824R51", date_of_expiry: "2031-02-09" } }))
+let stuk: (call: Call) => unknown = paspoort
+const pre = (f: (model: string) => unknown) => (model: string, _prompt: string, call: Call) => (call.systeem ? stuk(call) : f(model))
+const vragen = () => sdk.calls.filter((c) => !c.systeem)
+const stukVragen = () => sdk.calls.filter((c) => c.systeem)
+const record = (id: string) => fakeDb.read("aanvragen/a1/stukken", id)
+
 async function main() {
   /* ---------- who may ask ---------- */
   await seed()
@@ -131,16 +135,16 @@ async function main() {
   ok("and nothing was fetched or asked for them", downloads.length === 0 && sdk.calls.length === 0)
 
   /* ---------- the documents reach the model ---------- */
-  sdk.antwoord = () => tekst("```json\n" + JSON.stringify(ANTWOORD) + "\n```")
+  sdk.antwoord = pre(() => tekst("```json\n" + JSON.stringify(ANTWOORD) + "\n```"))
   let r = await vraagExtract()
   eq("the pre-fill answers", r.status, 200)
-  eq("the model is asked once, the first model", sdk.calls.map((c) => c.model), [AI_MODELLEN[0]])
-  const prompt = sdk.calls[0].prompt
+  eq("the pre-fill asks the model once, the first model", vragen().map((c) => c.model), [AI_MODELLEN[0]])
+  const prompt = vragen()[0].prompt
   const tekstDeel = prompt.slice(prompt.indexOf("Document text:"))
   const volgorde = [...tekstDeel.matchAll(/^--- (.+) ---$/gm)].map((m) => m[1])
   eq("every readable document is in it, the Kadaster's first", volgorde, [
     "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "Kadaster Eigendomsinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf",
-    "aanvraag-samenvatting.txt", "bankafschrift.pdf",
+    "paspoort.jpg", "ID scan.pdf", "aanvraag-samenvatting.txt", "bankafschrift.pdf",
   ])
   ok("the text of a pdf is in it", tekstDeel.includes("Hypothecair bericht object") && tekstDeel.includes("sectie B nummer 1234"))
   ok("a BSN, an IBAN and a passport number are not", !/999970124|NWH824R51|0417 1643/.test(prompt) && prompt.includes("[BSN-MASKED]") && prompt.includes("[IBAN-MASKED]") && prompt.includes("[DOCNR-MASKED]"))
@@ -149,9 +153,18 @@ async function main() {
 
   const lezen = r.json.source.lezen
   eq("the answer names what was read", lezen.gelezen, volgorde)
-  eq("and what was not, with the reason", lezen.nietGelezen, [{ naam: "paspoort.jpg", reden: "soort" }, { naam: "ID scan.pdf", reden: "scan" }, { naam: "beschadigd.pdf", reden: "fout" }])
+  eq("and what was not, with the reason", lezen.nietGelezen, [{ naam: "beschadigd.pdf", reden: "fout" }])
   eq("and that the model answered", lezen.ai, { ok: true, model: AI_MODELLEN[0] })
-  eq("the count on the old field is the real count", [r.json.source.documentsProcessed, r.json.source.oneDriveFiles], [5, 5])
+  eq("the count on the old field is the real count", [r.json.source.documentsProcessed, r.json.source.oneDriveFiles], [7, 7])
+
+  /* ---------- a photo and a scan: the model looks at the document itself ---------- */
+  eq("the photo and the scan each went to the model, as they are", stukVragen().map((c) => [c.bijlage, c.bijlageBytes > 0, c.cache]), [["afbeelding", true, true], ["pdf", true, true]])
+  ok("with the instruction for reading one document", stukVragen().every((c) => /akte_levering/.test(c.systeem) && /Never return a burgerservicenummer/.test(c.systeem)))
+  eq("the answer says which documents were read that way", lezen.scans, ["paspoort.jpg", "ID scan.pdf"])
+  ok("what was read from them is in the text for the pre-fill, under Dutch names", tekstDeel.includes("--- paspoort.jpg ---\nSoort stuk: Identiteitsbewijs\nType document: Paspoort\nNaam: Jan Jansen\nGeboortedatum: 14-03-1979\nGeldig tot: 09-02-2031"))
+  eq("it is kept with the aanvraag", [record("f2")?.status, record("f2")?.soort, record("f2")?.wijze, record("f3")?.wijze, record("f2")?.velden.full_name], ["gelezen", "passport", "afbeelding", "scan", "Jan Jansen"])
+  eq("the number of the passport is not kept, though the model returned it", record("f2")?.velden.document_number, null)
+  eq("documents with text are not kept by the pre-fill", record("f5"), undefined)
 
   /* ---------- the omschrijving lands on the right onderpand, checked ---------- */
   const objecten = r.json.termsheetData.objects
@@ -169,17 +182,17 @@ async function main() {
   ])
   eq("a mortgage registered now is not put in the termsheet as one that stays", objecten.map((o: any) => [o.hypotheekRank, o.priorLienholders]), [["1e", []], ["1e", []]])
 
-  sdk.antwoord = () => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "2e" }))
+  sdk.antwoord = pre(() => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "2e" })))
   r = await vraagExtract()
   eq("with a rank from a document, the lender before it comes along", [r.json.termsheetData.objects[0].hypotheekRank, r.json.termsheetData.objects[0].priorLienholders], ["2e", ANTWOORD.priorLienholders])
-  sdk.antwoord = () => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "eerste" }))
+  sdk.antwoord = pre(() => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "eerste" })))
   r = await vraagExtract()
   eq("a rank that is no rank is ignored", r.json.termsheetData.objects[0].hypotheekRank, "1e")
 
   /* ---------- an omschrijving that is no copy ---------- */
   const anders = JSON.parse(JSON.stringify(ANTWOORD))
   anders.objects[1].kadastraleOmschrijving = "Woonhuis aan de Dorpsstraat 1 te Voorbeeldstad, kadastraal bekend Voorbeeldstad B 1234, groot 3 are en 12 centiare"
-  sdk.antwoord = () => tekst(JSON.stringify(anders))
+  sdk.antwoord = pre(() => tekst(JSON.stringify(anders)))
   r = await vraagExtract()
   eq("it is still put in the form", r.json.termsheetData.objects[0].description, anders.objects[1].kadastraleOmschrijving)
   eq("but reported as not found in the documents", r.json.source.lezen.omschrijvingen[1], { adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: null })
@@ -187,41 +200,42 @@ async function main() {
   /* ---------- an object the form does not have ---------- */
   const extra = JSON.parse(JSON.stringify(ANTWOORD))
   extra.objects.push({ address: "Molenpad 9, Voorbeeldstad", kadastraleOmschrijving: "" })
-  sdk.antwoord = () => tekst(JSON.stringify(extra))
+  sdk.antwoord = pre(() => tekst(JSON.stringify(extra)))
   r = await vraagExtract()
   eq("it is added, not laid over another one", r.json.termsheetData.objects.map((o: any) => o.address), ["Dorpsstraat 1, Voorbeeldstad", "Kerkweg 12, Voorbeeldstad", "Molenpad 9, Voorbeeldstad"])
 
   /* ---------- the model: retired, refused, silent, rubbish ---------- */
   sdk.calls = []
-  sdk.antwoord = (model) => (model === AI_MODELLEN[0] ? fout(404, "NotFoundError") : tekst(JSON.stringify(ANTWOORD)))
+  sdk.antwoord = pre((model) => (model === AI_MODELLEN[0] ? fout(404, "NotFoundError") : tekst(JSON.stringify(ANTWOORD))))
   r = await vraagExtract()
-  eq("a retired first model: the second one is asked", sdk.calls.map((c) => c.model), [...AI_MODELLEN])
+  eq("a retired first model: the second one is asked", vragen().map((c) => c.model), [...AI_MODELLEN])
+  eq("the photo and the scan are not sent to the model a second time", stukVragen().length, 0)
   eq("and the answer says which one read", [r.json.source.lezen.ai, r.json.termsheetData.objects[0].description], [{ ok: true, model: AI_MODELLEN[1] }, AKTE])
 
   sdk.calls = []
-  sdk.antwoord = () => fout(404, "NotFoundError")
+  sdk.antwoord = pre(() => fout(404, "NotFoundError"))
   r = await vraagExtract()
   eq("every model retired: the pre-fill still answers, with the form's own fields", [r.status, r.json.termsheetData.objects.length, r.json.termsheetData.objects[0].description], [200, 2, ""])
   ok("and says the documents were not used, and why", r.json.source.lezen.ai.ok === false && /niet meer geleverd/.test(r.json.source.lezen.ai.uitleg))
-  eq("what was read is still named", r.json.source.lezen.gelezen.length, 5)
+  eq("what was read is still named", r.json.source.lezen.gelezen.length, 7)
 
   for (const [status, woord] of [[401, /sleutel/], [429, /overbelast|tegoed/], [500, /fout/]] as [number, RegExp][]) {
     sdk.calls = []
-    sdk.antwoord = () => fout(status)
+    sdk.antwoord = pre(() => fout(status))
     r = await vraagExtract()
-    ok(`status ${status} of the model is told, and no second model is tried`, r.status === 200 && r.json.source.lezen.ai.ok === false && woord.test(r.json.source.lezen.ai.uitleg) && sdk.calls.length === 1)
+    ok(`status ${status} of the model is told, and no second model is tried`, r.status === 200 && r.json.source.lezen.ai.ok === false && woord.test(r.json.source.lezen.ai.uitleg) && vragen().length === 1)
   }
-  sdk.antwoord = () => fout(0, "APIConnectionTimeoutError")
+  sdk.antwoord = pre(() => fout(0, "APIConnectionTimeoutError"))
   r = await vraagExtract()
   ok("a model that does not answer in time is told", /niet op tijd/.test(r.json.source.lezen.ai.uitleg))
   sdk.geenSleutel = true
   r = await vraagExtract()
   ok("no key for the model is told", r.status === 200 && /sleutel/.test(r.json.source.lezen.ai.uitleg))
   sdk.geenSleutel = false
-  sdk.antwoord = () => tekst("Ik kan dat niet doen.")
+  sdk.antwoord = pre(() => tekst("Ik kan dat niet doen."))
   r = await vraagExtract()
   ok("an answer that is no JSON is told", r.json.source.lezen.ai.ok === false && /niet leesbaar/.test(r.json.source.lezen.ai.uitleg))
-  sdk.antwoord = () => tekst('{"objects":[{"address":"Dorps', "max_tokens")
+  sdk.antwoord = pre(() => tekst('{"objects":[{"address":"Dorps', "max_tokens"))
   r = await vraagExtract()
   ok("an answer that was cut off is told", /afgekapt/.test(r.json.source.lezen.ai.uitleg))
   const direct = await vraagAi({ prompt: "x", maxTokens: 10 }, [])
@@ -230,16 +244,16 @@ async function main() {
   /* ---------- the folder and the files ---------- */
   await seed()
   mapKapot = true
-  sdk.antwoord = () => tekst(JSON.stringify(ANTWOORD))
+  sdk.antwoord = pre(() => tekst(JSON.stringify(ANTWOORD)))
   r = await vraagExtract()
   eq("a folder that cannot be listed: the pre-fill answers and says so", [r.status, r.json.source.lezen.nietGelezen, r.json.source.lezen.ai], [200, [{ naam: "de dossiermap", reden: "fout" }], null])
   ok("the model is not asked about nothing", sdk.calls.length === 0)
 
   await seed()
   map.find((b) => b.id === "f6")!.kapot = true
-  sdk.antwoord = () => tekst(JSON.stringify(ANTWOORD))
+  sdk.antwoord = pre(() => tekst(JSON.stringify(ANTWOORD)))
   r = await vraagExtract()
-  ok("a document that cannot be fetched is named, the others are read", r.json.source.lezen.nietGelezen.some((n: any) => n.naam.startsWith("Kadaster Eigendomsinformatie") && n.reden === "fout") && r.json.source.lezen.gelezen.length === 4)
+  ok("a document that cannot be fetched is named, the others are read", r.json.source.lezen.nietGelezen.some((n: any) => n.naam.startsWith("Kadaster Eigendomsinformatie") && n.reden === "fout") && r.json.source.lezen.gelezen.length === 6)
 
   await seed({ driveFolderId: "" })
   r = await vraagExtract()
@@ -247,47 +261,58 @@ async function main() {
 
   await seed()
   map = [{ id: "g1", name: "groot.pdf", inhoud: `PDF:${"woord ".repeat(5000)}` }]
-  sdk.antwoord = () => tekst("{}")
+  sdk.antwoord = pre(() => tekst("{}"))
   r = await vraagExtract()
   eq("a long document: its first part is read, and that is said", r.json.source.lezen.ingekort, ["groot.pdf"])
 
   /* ---------- what the adviser adds in the window ---------- */
   await seed()
   map = []
-  sdk.antwoord = () => tekst(JSON.stringify({ objects: [{ address: "Dorpsstraat 1, Voorbeeldstad", kadastraleOmschrijving: AKTE }] }))
+  sdk.antwoord = pre(() => tekst(JSON.stringify({ objects: [{ address: "Dorpsstraat 1, Voorbeeldstad", kadastraleOmschrijving: AKTE }] })))
   r = await vraagExtract("tok-admin", {
     aanvraagId: "a1", extraText: "Rente 8% afgesproken, IBAN NL91 ABNA 0417 1643 00",
     files: new File([aktePdf], "akte levering.pdf", { type: "application/pdf" }),
   })
   ok("a file added in the window is read", r.json.source.lezen.gelezen.join() === "akte levering.pdf (toegevoegd)" && r.json.source.filesUploaded === 1)
   ok("and the omschrijving is checked against it", r.json.source.lezen.omschrijvingen[0].letterlijkUit === "akte levering.pdf (toegevoegd)")
-  ok("typed notes go along, masked", sdk.calls[0].prompt.includes("Rente 8% afgesproken") && !sdk.calls[0].prompt.includes("0417 1643"))
+  ok("typed notes go along, masked", vragen()[0].prompt.includes("Rente 8% afgesproken") && !vragen()[0].prompt.includes("0417 1643"))
   r = await vraagExtract("tok-admin", { aanvraagId: "a1", files: new File(["xx"], "foto.png", { type: "image/png" }) })
-  eq("an added picture is named as not read", r.json.source.lezen.nietGelezen, [{ naam: "foto.png", reden: "soort" }])
+  eq("an added photo is read by the model", [r.json.source.lezen.gelezen, r.json.source.lezen.scans, r.json.source.lezen.nietGelezen], [["foto.png (toegevoegd)"], ["foto.png (toegevoegd)"], []])
+  ok("and not kept: it is not in the dossier", fakeDb.all("aanvragen/a1/stukken").length === 0)
+  r = await vraagExtract("tok-admin", { aanvraagId: "a1", files: new File(["xx"], "tekening.dwg", { type: "application/octet-stream" }) })
+  eq("an added file of a kind the portal cannot read is named", r.json.source.lezen.nietGelezen, [{ naam: "tekening.dwg", reden: "soort" }])
+
+  /* ---------- scans: a few per run, the akte among them, and a model that fails ---------- */
+  await seed()
+  map = [
+    ...["a", "b", "c", "d", "e"].map((x, i) => ({ id: `s${i}`, name: `bijlage ${x}.pdf`, inhoud: "SCAN" })),
+    { id: "akte", name: "akte van levering 1998.pdf", inhoud: "SCAN" },
+  ]
+  stuk = (call) => (/akte van levering/.test(call.prompt)
+    ? tekst(JSON.stringify({ type: "akte_levering", confidence: 0.9, fields: { property_descriptions: [{ description: AKTE, cadastral_designation: "Voorbeeldstad B 1234" }], buyer_name: "J. Jansen", purchase_price: "310.000,00" } }))
+    : tekst(JSON.stringify({ type: "other", confidence: 0.4, fields: {} })))
+  sdk.antwoord = pre(() => tekst(JSON.stringify({ objects: [{ address: "Dorpsstraat 1, Voorbeeldstad", kadastraleOmschrijving: AKTE }] })))
+  r = await vraagExtract()
+  eq("four scans are looked at in one run, the akte first", [stukVragen().length, /akte van levering 1998/.test(stukVragen()[0].prompt)], [4, true])
+  eq("the others are named as not read yet", r.json.source.lezen.nietGelezen, [{ naam: "bijlage d.pdf", reden: "scan" }, { naam: "bijlage e.pdf", reden: "scan" }])
+  ok("the omschrijving of the scanned akte reaches the pre-fill word for word", vragen()[0].prompt.includes(AKTE) && r.json.termsheetData.objects[0].description === AKTE)
+  eq("it is reported as coming from a scan, so the banner can ask for a check by hand", [r.json.source.lezen.omschrijvingen[0].letterlijkUit, r.json.source.lezen.scans.includes("akte van levering 1998.pdf")], ["akte van levering 1998.pdf", true])
+  eq("an amount the model wrote the Dutch way is kept as a number", record("akte")?.velden.purchase_price, 310000)
+  sdk.calls = []
+  r = await vraagExtract()
+  eq("the next run looks at the two that were left and at nothing twice", [stukVragen().length, r.json.source.lezen.nietGelezen], [2, []])
+
+  await seed()
+  map = [{ id: "s1", name: "scan.pdf", inhoud: "SCAN" }, { id: "t1", name: "tekst.pdf", inhoud: "PDF:Een document met genoeg tekst om te lezen, zonder bijzonderheden." }]
+  stuk = () => fout(500)
+  r = await vraagExtract()
+  eq("a scan the model could not read is named, and nothing is kept for it", [r.json.source.lezen.nietGelezen, record("s1"), r.json.source.lezen.gelezen], [[{ naam: "scan.pdf", reden: "ai" }], undefined, ["tekst.pdf"]])
+  map = [{ id: "s2", name: "enorm.pdf", size: 30_000_000, inhoud: "SCAN" }]
+  r = await vraagExtract()
+  eq("a scan that is too large for the model is named", r.json.source.lezen.nietGelezen, [{ naam: "enorm.pdf", reden: "te_groot" }])
 
   eq("an unknown aanvraag", (await vraagExtract("tok-admin", { aanvraagId: "bestaat-niet" })).status, 404)
   eq("no aanvraag", (await vraagExtract("tok-admin", {})).status, 400)
-
-  /* ---------- "Gegevens extraheren": the service is off ---------- */
-  const vraagTrigger = async (token = "tok-admin", id = "a1") => {
-    const res = await trigger(new Request("https://x.test/api/admin/trigger-analysis", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ aanvraagId: id }) }) as never)
-    return { status: res.status, json: (await res.json()) as Record<string, any> }
-  }
-  await seed()
-  eq("only an admin", (await vraagTrigger("tok-A")).status, 401)
-  let t = await vraagTrigger()
-  eq("the service is off: the button is told", [t.status, t.json.code], [503, "dienst_uit"])
-  ok("in words a colleague understands", /staat uit/.test(t.json.error) && !/[\u2013\u2014]/.test(t.json.error))
-  eq("the aanvraag does not hang on analyzing", [fakeDb.read("aanvragen", "a1")?.analysisStatus, fakeDb.read("aanvragen", "a1")?.analysisError], ["error", t.json.error])
-  ok("the service was asked with a signed request", railwayCalls.length === 1 && (railwayCalls[0] as any).applicationId === "a1" && (railwayCalls[0] as any).folderId === "map1" && /^[0-9a-f]{64}$/.test((railwayCalls[0] as any).signature))
-  ok("the attempt is in the log, with the outcome", activity.length === 1 && activity[0].action === "analysis_triggered" && (activity[0].details as any).uitkomst === "dienst_uit")
-  railway = "onbereikbaar"
-  t = await vraagTrigger()
-  eq("a service that cannot be reached at all: the same", [t.status, fakeDb.read("aanvragen", "a1")?.analysisStatus], [503, "error"])
-  railway = "aan"
-  t = await vraagTrigger()
-  const na = fakeDb.read("aanvragen", "a1")!
-  ok("a service that takes the job: analyzing, with the start recorded and the old error gone", t.status === 200 && na.analysisStatus === "analyzing" && typeof na.analysisStartedAt === "number" && na.analysisError === null)
 
   /* ---------- an aanvraag that hung on analyzing is freed ---------- */
   const vraagLijst = async () => {
@@ -302,7 +327,7 @@ async function main() {
   const van = (id: string) => rijen.find((x) => x.id === id)!
   eq("one that hung from before the start was recorded: clean again", [van("a1").analysisStatus, fakeDb.read("aanvragen", "a1")?.analysisStatus], [undefined, null])
   eq("one that is busy for five minutes: left alone", van("a2").analysisStatus, "analyzing")
-  eq("one the service took and did not finish in half an hour: says so", [van("a3").analysisStatus, /niet afgerond/.test(van("a3").analysisError), fakeDb.read("aanvragen", "a3")?.analysisStatus], ["error", true, "error"])
+  eq("one that was started and did not finish: says so", [van("a3").analysisStatus, /niet afgerond/.test(van("a3").analysisError), fakeDb.read("aanvragen", "a3")?.analysisStatus], ["error", true, "error"])
   eq("a finished one is not touched", van("a4").analysisStatus, "data_ready")
 
   console.log(fails ? `\n${fails} FAILED` : "\nall passed")

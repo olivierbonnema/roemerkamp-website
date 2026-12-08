@@ -21,7 +21,8 @@ export function geldigVerslag(v: unknown): Leesverslag | null {
   if (!lijsten.every(Array.isArray)) return null
   const k = l.kadaster as Record<string, unknown>[]
   if (!k.every((x) => x && [x.eigenaren, x.hypotheken, x.beslagen].every(Array.isArray))) return null
-  return v as Leesverslag
+  // `scans` came later; a report without it has none.
+  return { ...(v as Leesverslag), scans: Array.isArray(l.scans) ? (l.scans as string[]) : [] }
 }
 
 export function eersteRegel(lezen: Leesverslag | null | undefined): { tekst: string; goed: boolean } {
@@ -45,7 +46,11 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
         {eerste.tekst}
       </p>
       {lezen && lezen.omschrijvingen.map((o, i) => (
-        o.letterlijkUit ? (
+        o.letterlijkUit && lezen.scans.includes(o.letterlijkUit) ? (
+          <p key={`o${i}`} data-omschrijving="scan" className="text-amber-700 text-sm font-sans">
+            Let op: de kadastrale omschrijving van {o.adres} komt uit {o.letterlijkUit}. Dat is een scan die door de AI is gelezen. Leg hem naast de akte.
+          </p>
+        ) : o.letterlijkUit ? (
           <p key={`o${i}`} data-omschrijving="letterlijk" className="text-emerald-800 text-sm font-sans">
             De kadastrale omschrijving van {o.adres} is letterlijk overgenomen uit {o.letterlijkUit}.
           </p>
@@ -96,7 +101,7 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
           <ul className="list-disc pl-5 pt-1 space-y-0.5">
             {lezen.gelezen.map((naam) => (
               <li key={naam}>
-                {naam}{lezen.ingekort.includes(naam) ? " (alleen het eerste deel)" : ""}
+                {naam}{lezen.scans.includes(naam) ? " (scan of foto, gelezen door de AI)" : ""}{lezen.ingekort.includes(naam) ? " (alleen het eerste deel)" : ""}
               </li>
             ))}
           </ul>
