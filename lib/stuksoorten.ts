@@ -347,6 +347,8 @@ export const STUKSOORTEN: Stuksoort[] = [
         { sleutel: "amount", naam: "Bedrag", soort: "bedrag", uitleg: "Registered amount in euros (bedrag van de inschrijving)" },
         { sleutel: "date", naam: "Datum", soort: "tekst", uitleg: "Date of registration (ISO 8601)" },
         { sleutel: "deed", naam: "Akte", soort: "tekst", uitleg: "The stuk: Hyp3 deel/nummer as printed" },
+        { sleutel: "right", naam: "Rust op", soort: "tekst", uitleg: "The right the mortgage rests on (betrokken recht): Eigendom, Erfpacht" },
+        { sleutel: "also_on", naam: "Ook gevestigd op", soort: "tekst", uitleg: "Other kadastrale objecten under the same mortgage (overig betrokken object), as printed" },
     ] },
       { sleutel: "attachments", naam: "Beslagen", soort: "lijst", uitleg: "Every registered beslag. Empty list when the document says there are none.", velden: [
         { sleutel: "claimant", naam: "Beslaglegger", soort: "tekst", uitleg: "Beslaglegger as printed" },
