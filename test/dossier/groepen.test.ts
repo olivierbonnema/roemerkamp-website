@@ -14,7 +14,7 @@ const ok = (name: string, cond: boolean, extra = "") => { count++; if (!cond) { 
 const eq = (name: string, a: unknown, b: unknown) => ok(name, JSON.stringify(a) === JSON.stringify(b), `\n    got  ${JSON.stringify(a)}\n    want ${JSON.stringify(b)}`)
 
 const stuk = (id: string, soort: string, velden: Record<string, unknown>, over: Partial<StukRecord> = {}): StukRecord =>
-  ({ itemId: id, naam: `${id}.pdf`, grootte: 1000, versie: 2, status: "gelezen", soort, zekerheid: 1, wijze: "tekst", velden, gelezenOp: 1, ...over })
+  ({ itemId: id, naam: `${id}.pdf`, grootte: 1000, versie: 2, status: "gelezen", soort, zekerheid: 1, wijze: "tekst", velden: velden as StukRecord["velden"], gelezenOp: 1, ...over })
 
 const ONDERPANDEN = ["Dorpsstraat 1, 1234 AB Voorbeeldstad", "Kerkweg 12, 1234 CD Voorbeeldstad", "Molenpad 9, 9999 ZZ Elders"]
 const OMS1 = "het woonhuis met ondergrond, plaatselijk bekend 1234 AB Voorbeeldstad, Dorpsstraat 1, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1234"
