@@ -1,0 +1,107 @@
+"use client"
+
+import { NIET_GELEZEN_TEKST, type Leesverslag } from "@/lib/dossier-lezen"
+
+// What the pre-fill of a termsheet read, above the form
+// (app/api/admin/extract-termsheet, lib/dossier-lezen.ts). The banner used to
+// say the form was filled from "de bijbehorende documenten" whatever happened;
+// for months no document was read at all and nobody could tell. Now it says
+// which documents were read, which were not and why, whether the kadastrale
+// omschrijving was found back word for word, and what the Kadaster says about
+// the onderpand.
+
+const euro = (n: number) => `€ ${Math.round(n).toLocaleString("nl-NL")}`
+
+// The report travels through the session storage of the browser; anything that
+// does not have the shape of a report is treated as no report.
+export function geldigVerslag(v: unknown): Leesverslag | null {
+  if (!v || typeof v !== "object") return null
+  const l = v as Record<string, unknown>
+  const lijsten = [l.gelezen, l.ingekort, l.nietGelezen, l.omschrijvingen, l.kadaster]
+  if (!lijsten.every(Array.isArray)) return null
+  const k = l.kadaster as Record<string, unknown>[]
+  if (!k.every((x) => x && [x.eigenaren, x.hypotheken, x.beslagen].every(Array.isArray))) return null
+  return v as Leesverslag
+}
+
+export function eersteRegel(lezen: Leesverslag | null | undefined): { tekst: string; goed: boolean } {
+  if (!lezen) return { tekst: "Formulier is automatisch ingevuld. Controleer alle velden voor je opslaat.", goed: true }
+  const n = lezen.gelezen.length
+  if (lezen.ai && !lezen.ai.ok) {
+    return { tekst: `De stukken zijn niet gebruikt. ${lezen.ai.uitleg} Het formulier is alleen ingevuld met de gegevens van de aanvraag.`, goed: false }
+  }
+  if (n === 0) {
+    return { tekst: "Formulier is ingevuld met de gegevens van de aanvraag. Er zijn geen stukken gelezen. Controleer alle velden voor je opslaat.", goed: lezen.nietGelezen.length === 0 }
+  }
+  return { tekst: `Formulier is ingevuld met de gegevens van de aanvraag en ${n} gelezen ${n === 1 ? "stuk" : "stukken"}. Controleer alle velden voor je opslaat.`, goed: true }
+}
+
+export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
+  const lezen = geldigVerslag(ruw)
+  const eerste = eersteRegel(lezen)
+  return (
+    <>
+      <p data-prefill-regel={eerste.goed ? "goed" : "let-op"} className={`text-sm font-sans ${eerste.goed ? "text-emerald-700" : "text-amber-700"}`}>
+        {eerste.tekst}
+      </p>
+      {lezen && lezen.omschrijvingen.map((o, i) => (
+        o.letterlijkUit ? (
+          <p key={`o${i}`} data-omschrijving="letterlijk" className="text-emerald-800 text-sm font-sans">
+            De kadastrale omschrijving van {o.adres} is letterlijk overgenomen uit {o.letterlijkUit}.
+          </p>
+        ) : (
+          <p key={`o${i}`} data-omschrijving="controleren" className="text-amber-700 text-sm font-sans">
+            Let op: de kadastrale omschrijving van {o.adres} is niet letterlijk in de gelezen stukken teruggevonden. Leg hem naast de akte.
+          </p>
+        )
+      ))}
+      {lezen && lezen.kadaster.length > 0 && (
+        <div data-kadaster-feiten className="text-sm font-sans text-emerald-900 space-y-1 pt-1">
+          <p className="font-semibold">Volgens de stukken van het Kadaster</p>
+          {lezen.kadaster.map((k, i) => (
+            <ul key={`k${i}`} className="list-disc pl-5 space-y-0.5">
+              <li>
+                {k.adres}{k.aanduiding ? `, kadastraal ${k.aanduiding}` : ""}
+              </li>
+              {k.eigenaren.length > 0 && <li>Eigenaar: {k.eigenaren.join("; ")}</li>}
+              {k.hypotheken.map((h, j) => (
+                <li key={`h${j}`}>
+                  Ingeschreven hypotheek: {h.hypotheekhouder || "onbekende hypotheekhouder"}{h.bedrag ? `, ${euro(h.bedrag)}` : ""}{h.datum ? `, ${h.datum}` : ""}
+                </li>
+              ))}
+              {k.geenHypotheken && <li>Geen hypotheken ingeschreven</li>}
+              {k.beslagen.map((b, j) => (
+                <li key={`b${j}`} className="text-amber-700">
+                  Beslag: {b.beslaglegger || "onbekende beslaglegger"}{b.bedrag ? `, ${euro(b.bedrag)}` : ""}{b.datum ? `, ${b.datum}` : ""}
+                </li>
+              ))}
+              {k.geenBeslagen && <li>Geen beslagen ingeschreven</li>}
+            </ul>
+          ))}
+          {lezen.kadaster.some((k) => k.hypotheken.length > 0) && (
+            <p className="text-emerald-800">
+              Deze hypotheken staan niet in de termsheet. Blijft er een staan voor de nieuwe lening, kies dan bij het onderpand het recht van hypotheek en vul hem daar in.
+            </p>
+          )}
+        </div>
+      )}
+      {lezen && lezen.nietGelezen.length > 0 && (
+        <p data-niet-gelezen className="text-amber-700 text-sm font-sans">
+          Niet gelezen: {lezen.nietGelezen.map((n) => `${n.naam} (${NIET_GELEZEN_TEKST[n.reden]})`).join("; ")}.
+        </p>
+      )}
+      {lezen && lezen.gelezen.length > 0 && (
+        <details data-gelezen className="text-sm font-sans text-emerald-800">
+          <summary className="cursor-pointer">Welke stukken zijn gelezen</summary>
+          <ul className="list-disc pl-5 pt-1 space-y-0.5">
+            {lezen.gelezen.map((naam) => (
+              <li key={naam}>
+                {naam}{lezen.ingekort.includes(naam) ? " (alleen het eerste deel)" : ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}

@@ -76,6 +76,26 @@ export async function GET(req: NextRequest) {
           }
         }
 
+        // A "Gegevens extraheren" that never finished. The service that does
+        // the work writes the outcome itself; when it is switched off (it has
+        // been since June 2026) nothing ever does, and the aanvraag would say
+        // "Wordt geanalyseerd" for ever with the button greyed out. One that
+        // was started before the start was recorded goes back to a clean state;
+        // one the service took on and did not finish in half an hour says so.
+        if (data.analysisStatus === "analyzing") {
+          const begonnen = typeof data.analysisStartedAt === "number" ? data.analysisStartedAt : 0
+          if (!begonnen) {
+            doc.ref.update({ analysisStatus: null, analysisError: null }).catch(() => {})
+            delete data.analysisStatus
+            delete data.analysisError
+          } else if (now - begonnen > 30 * 60 * 1000) {
+            const melding = "Het uitlezen van de stukken is niet afgerond."
+            doc.ref.update({ analysisStatus: "error", analysisError: melding }).catch(() => {})
+            data.analysisStatus = "error"
+            data.analysisError = melding
+          }
+        }
+
         // Clean up OLD failed scans without results (>10 min), show clean "Start" button
         // Fresh errors (<10 min) are kept so the user sees what went wrong
         const TEN_MINUTES = 10 * 60 * 1000

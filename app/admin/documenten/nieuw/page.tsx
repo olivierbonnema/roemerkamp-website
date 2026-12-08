@@ -12,6 +12,8 @@ import DocxPreviewModal from "@/components/admin/docx-preview-modal"
 import Link from "next/link"
 import { useAutosave } from "@/lib/use-autosave"
 import { AutosaveRegel, KEEPALIVE_MAX } from "@/components/admin/autosave-regel"
+import { PrefillVerslag } from "@/components/admin/prefill-verslag"
+import type { Leesverslag } from "@/lib/dossier-lezen"
 
 // A new document that saved itself is remembered in this tab, so loading the
 // page again (the wrong key, the button of the browser) opens the saved
@@ -292,9 +294,7 @@ export default function NieuwDocumentPage() {
 
       {prefillData && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3 mb-5 space-y-1">
-          <p className="text-emerald-700 text-sm font-sans">
-            Formulier is automatisch ingevuld op basis van de aanvraag en bijbehorende documenten. Controleer alle velden voor je opslaat.
-          </p>
+          <PrefillVerslag lezen={prefillSource?.lezen} />
           {prefillSource?.fromQuote && (
             <p className="text-emerald-800 text-sm font-sans">
               <strong>Condities overgenomen uit de opgeslagen quote</strong>
@@ -342,6 +342,8 @@ export default function NieuwDocumentPage() {
 }
 
 interface PrefillSource {
+  // What the pre-fill read of the dossier (lib/dossier-lezen.ts).
+  lezen?: Leesverslag
   fromQuote?: {
     savedAt?: string
     savedBy?: string

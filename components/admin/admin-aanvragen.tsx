@@ -565,11 +565,11 @@ export function AdminAanvragen() {
       }).then(async res => {
         if (!res.ok) {
           const data = await res.json()
-          alert(`Analyse mislukt: ${data.error || "onbekende fout"}`)
+          alert(`Gegevens extraheren is niet gelukt. ${data.error || "Onbekende fout."}`)
           setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, analysisStatus: "error" } : a))
         }
       }).catch(() => {
-        alert("Analyse starten mislukt.")
+        alert("Gegevens extraheren is niet gelukt. Probeer het opnieuw.")
         setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, analysisStatus: "error" } : a))
       })
     } finally {
