@@ -58,6 +58,9 @@ export interface Overzicht {
   // Recognised, nothing to read: named in one line.
   herkend: { naam: string; soort: string }[]
   nietGelezen: { naam: string; reden: string }[]
+  // Not read because reading with the model is switched off (lib/ai-lezen.ts).
+  // No failure, so apart from `nietGelezen`.
+  aiUit: string[]
 }
 
 /** The records of an aanvraag, in the order the route gives them, as blocks. */
@@ -65,7 +68,9 @@ export function overzicht(stukken: StukRecord[]): Overzicht {
   const blokken: StukBlok[] = []
   const herkend: Overzicht["herkend"] = []
   const nietGelezen: Overzicht["nietGelezen"] = []
+  const aiUit: string[] = []
   for (const r of stukken) {
+    if (r.status !== "gelezen" && r.reden === "ai_uit") { aiUit.push(r.naam); continue }
     if (r.status !== "gelezen") {
       nietGelezen.push({ naam: r.naam, reden: r.uitleg || (r.reden ? NIET_GELEZEN_TEKST[r.reden] : "") || "niet gelezen" })
       continue
@@ -75,7 +80,7 @@ export function overzicht(stukken: StukRecord[]): Overzicht {
     if (b.zonderVelden) herkend.push({ naam: b.bestand, soort: b.titel })
     else blokken.push(b)
   }
-  return { blokken, herkend, nietGelezen }
+  return { blokken, herkend, nietGelezen, aiUit }
 }
 
 /* ---------- per onderpand ---------- */

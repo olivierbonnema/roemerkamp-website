@@ -6,6 +6,7 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin"
 // without any dossier documents.
 import { getMsToken, listFolderFiles, downloadFile } from "@/lib/onedrive-direct"
 import { aiUitleg, vraagAi } from "@/lib/ai"
+import { AI_LEZEN_UIT_TEKST, aiLezenAan } from "@/lib/ai-lezen"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import {
   kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, voorgaandeHypotheken, MIN_TEKENS_TEKST,
@@ -69,6 +70,8 @@ async function leesScan(buffer: Buffer, file: Bestand, scans: Scans): Promise<Ge
     const oud = leesRecord(ref.id, (await ref.get()).data())
     if (nogGeldig(oud, file)) return { tekst: stukAlsTekst(oud), scan: true }
   }
+  // A scan can only be read by the model.
+  if (!aiLezenAan()) return { reden: "ai_uit" }
   if (scans.over <= 0) return { reden: "scan" }
   scans.over--
   const uit = await leesBestandUit(file, { haal: async () => buffer })
@@ -502,7 +505,11 @@ export async function POST(req: NextRequest) {
     let aiExtracted: Record<string, unknown> = {}
     let ai: Leesverslag["ai"] = null
 
-    if (documentText.trim().length > 50) {
+    if (!aiLezenAan()) {
+      // Switched off (lib/ai-lezen.ts): nothing goes to the model. The rules
+      // further on still read the akte and the hypotheekinformatie.
+      ai = { ok: false, uit: true, uitleg: AI_LEZEN_UIT_TEKST }
+    } else if (documentText.trim().length > 50) {
       const objectsSummary = (directFields.objects as Record<string, unknown>[])
         .map((o, i) => `  Object ${i + 1}: ${o.address || "unknown"}`)
         .join("\n")

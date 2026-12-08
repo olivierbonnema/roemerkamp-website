@@ -61,3 +61,7 @@ export default class Anthropic {
     },
   }
 }
+
+// The tests that use this stand-in are about reading with the model, so the
+// switch (lib/ai-lezen.ts) is on for them. A test of the switch sets it itself.
+process.env.AI_STUKKEN_LEZEN = "aan"

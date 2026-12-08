@@ -424,6 +424,29 @@ async function main() {
   eq("an unknown aanvraag", (await vraagExtract("tok-admin", { aanvraagId: "bestaat-niet" })).status, 404)
   eq("no aanvraag", (await vraagExtract("tok-admin", {})).status, 400)
 
+  /* ---------- reading with the model switched off (lib/ai-lezen.ts) ---------- */
+  process.env.AI_STUKKEN_LEZEN = "uit"
+  await seed()
+  map = [
+    { id: "u1", name: "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: `PDF:${OV1}` },
+    { id: "u2", name: "akte van levering.pdf", inhoud: `PDF:AKTE VAN LEVERING Heden verschenen voor mij, notaris, de comparanten. De verkoper levert aan de koper: ${AKTE}; hierna te noemen: het verkochte.` },
+    { id: "u3", name: "taxatie.pdf", inhoud: "PDF:TAXATIERAPPORT van het object Dorpsstraat 1 te Voorbeeldstad. Marktwaarde EUR 500.000 per 1 november 2026." },
+    { id: "u4", name: "ID scan.pdf", inhoud: "SCAN" },
+  ]
+  sdk.calls = []
+  sdk.antwoord = pre(() => tekst(JSON.stringify(ANTWOORD)))
+  r = await vraagExtract()
+  eq("switched off: the pre-fill still answers, and nothing is sent to the model", [r.status, sdk.calls.length], [200, 0])
+  eq("switched off: the report says so, as a choice and not as a failure", r.json.source.lezen.ai, { ok: false, uit: true, uitleg: "Het lezen van stukken door de AI staat uit." })
+  const uitObject = r.json.termsheetData.objects.find((o: any) => o.address.startsWith("Dorpsstraat 1"))
+  ok("switched off: the omschrijving still comes out of the akte by rule", uitObject.description.includes("woonhuis met ondergrond en tuin") && r.json.source.lezen.omschrijvingen.some((o: any) => o.regel && o.letterlijkUit === "akte van levering.pdf"), JSON.stringify(r.json.source.lezen.omschrijvingen))
+  eq("switched off: the mortgages still come out of the hypotheekinformatie by rule", [uitObject.hypotheekRank, uitObject.priorLienholders.map((p: any) => p.name)], ["3e", ["Voorbeeldbank N.V.", "Tweede Holding B.V."]])
+  eq("switched off: a scan is named as not read for that reason, not as a failure of the model", r.json.source.lezen.nietGelezen, [{ naam: "ID scan.pdf", reden: "ai_uit" }])
+  process.env.AI_STUKKEN_LEZEN = "aan"
+  sdk.calls = []
+  r = await vraagExtract()
+  ok("switched on again: the model is asked as before", sdk.calls.length >= 1 && r.json.source.lezen.ai?.ok === true, String(sdk.calls.length))
+
   /* ---------- an aanvraag that hung on analyzing is freed ---------- */
   const vraagLijst = async () => {
     const res = await lijst(new Request("https://x.test/api/admin/aanvragen", { headers: { Authorization: "Bearer tok-admin" } }) as never)
