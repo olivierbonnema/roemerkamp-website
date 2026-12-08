@@ -28,6 +28,7 @@ import { kikCallbackUrl, kikConfig } from "../../lib/kadaster-kik"
 import { GET as status, POST as koppel, DELETE as ontkoppel } from "../../app/api/admin/kadaster/koppeling/route"
 import { GET as lijst, POST as bestel } from "../../app/api/admin/aanvragen/[id]/kadaster/product/route"
 import { GET as bestand } from "../../app/api/admin/aanvragen/[id]/kadaster/product/[pid]/route"
+import { GET as akteLijst, POST as akteBestel } from "../../app/api/admin/aanvragen/[id]/kadaster/akte/route"
 
 let fails = 0
 const ok = (label: string, cond: boolean, extra = "") => {
@@ -57,6 +58,12 @@ const kadaster = () => calls.filter((c) => c.url.startsWith("https://api.brkinza
 const tokenCalls = () => calls.filter((c) => c.url.startsWith("https://authorization.kadaster.nl/"))
 // What the Kadaster does next. "ok" delivers a pdf.
 let product: "ok" | "403" | "401" | "500" | "404" | "geen_pdf" | "weg" = "ok"
+// What the Kadaster does with an order for an akte, and with the download of its file.
+let akteStand: "ok" | "geen_adres" | "vreemd_adres" = "ok"
+let akteDownload: "pdf" | "tif" | "500" = "pdf"
+const AKTE_ADRES = "https://download.kadaster.nl/afgifte/A1"
+const VREEMD_ADRES = "https://elders.example/akte.pdf"
+const TIF = Buffer.concat([Buffer.from([0x49, 0x49, 0x2a, 0x00]), Buffer.from("een oude scan")])
 let productDelayMs = 0
 // Runs at the moment the Kadaster is asked, so after the order was claimed.
 let bijProduct: (() => void) | null = null
@@ -97,6 +104,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
     if (product === "403") return json(403, { status: 403, title: "Forbidden" })
     if (product === "404") return json(404, { status: 404, title: "Not Found", detail: "Object niet gevonden." })
     if (product === "500") return json(500, { status: 500, title: "Internal Server Error" })
+    if (u.pathname.includes("/brondocument/")) {
+      const klaar = { proces: { severityCode: "INFO", meldingen: [{ code: "KIKI_0200", omschrijving: "Gevraagde product is succesvol geleverd.", severityCode: "INFO" }] }, productGegevens: { productieordernummer: `S${10000 + kadaster().length}` } }
+      if (akteStand === "geen_adres") return json(200, { proces: { severityCode: "INFO", meldingen: [{ code: "KIKI_0383", omschrijving: "Het brondocument is niet aanwezig.", severityCode: "INFO" }] }, productGegevens: {}, geleverdProduct: {} })
+      return json(200, { ...klaar, geleverdProduct: { product: { downloadUrl: akteStand === "vreemd_adres" ? VREEMD_ADRES : AKTE_ADRES, afgifteId: "A1" } } })
+    }
     if (product === "geen_pdf") {
       return json(200, { proces: { severityCode: "INFO", meldingen: [{ code: "KIKI_0319", omschrijving: "Perceel is gesplitst in appartementsrechten of betrokken bij herverkaveling.", severityCode: "INFO" }] }, productGegevens: {}, geleverdProduct: {} })
     }
@@ -105,6 +117,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => 
       productGegevens: { klantreferentie: u.searchParams.get("klantreferentie"), productieordernummer: `S${10000 + kadaster().length}` },
       geleverdProduct: { pdf: PDF.toString("base64") },
     })
+  }
+  if (u.host === "download.kadaster.nl" || u.host === "elders.example") {
+    calls.push({ method, url, headers, body: "" })
+    if (akteDownload === "500") return json(500, { status: 500 })
+    return new Response(new Uint8Array(akteDownload === "tif" ? TIF : PDF), { status: 200, headers: { "Content-Type": akteDownload === "tif" ? "image/tiff" : "application/pdf" } })
   }
   if (u.host === "api.pdok.nl") {
     const q = u.searchParams.get("q") || ""
@@ -450,6 +467,120 @@ async function main() {
   ok("and never without the confirmation", r.status !== 200 && kadaster().length === voorKaart + 1)
   r = await order("A1", "tok-admin", { ...HYP, product: "objectlijstpersoon" })
   ok("a product the portal does not offer is refused before the Kadaster is asked", r.status === 400 && kadaster().length === voorKaart + 1)
+
+  /* ---------- an akte from the public registers (2026-12-08) ---------- */
+  // Olivier: "is het ook mogelijk om vanuit het portaal de akte van levering op te vragen?" ... "Bouw 3 ook in".
+  const akte = (id: string, token: string | undefined, body: Record<string, unknown>) => akteBestel(req("POST", `/api/admin/aanvragen/${id}/kadaster/akte`, token, body), { params: Promise.resolve({ id }) })
+  const akten = async (id: string, token = "tok-admin") => (await (await akteLijst(req("GET", `/api/admin/aanvragen/${id}/kadaster/akte`, token), { params: Promise.resolve({ id }) })).json()).akten as Record<string, unknown>[]
+  const downloads = () => calls.filter((c) => c.url.startsWith("https://download.kadaster.nl/") || c.url.startsWith("https://elders.example/"))
+  const LEVERING = { register: 4, deel: 55027, nummer: 189, bevestigd: true }
+  await login("tok-admin")
+  product = "ok"; akteStand = "ok"; akteDownload = "pdf"
+  const productenVoor = (await (await producten("A1", "tok-admin")).json()).producten.length
+  let k0 = kadaster().length, d0 = downloads().length, map0 = fakeDrive.filesIn(folder.id).length
+  r = await akte("A1", "tok-admin", LEVERING)
+  j = await r.json()
+  const akteUrl = new URL(kadaster()[k0]?.url ?? "https://x.test")
+  ok("an akte is ordered at the address for a brondocument: onroerende zaken, the register, deel and nummer", r.status === 200 && kadaster().length === k0 + 1 && akteUrl.pathname === "/kik-inzage/v6/brondocument/deelennummer/2/4/55027/189", akteUrl.pathname)
+  ok("with a klantreferentie, and no reeks or formaat when none is asked", (akteUrl.searchParams.get("klantreferentie") || "").length >= 3 && !akteUrl.searchParams.has("reeks") && !akteUrl.searchParams.has("formaat"))
+  ok("the file is fetched once from the address the Kadaster gave, with the token", downloads().length === d0 + 1 && downloads()[d0].url === AKTE_ADRES && /^Bearer access-/.test(downloads()[d0].headers.Authorization || ""))
+  const dagNu = new Date().toISOString().slice(0, 10)
+  ok("it goes into the dossier of the aanvraag under its own name", fakeDrive.filesIn(folder.id).length === map0 + 1 && j.bestandsnaam === `Kadaster Akte Hyp4 55027-189 ${dagNu}.pdf` && fakeDrive.filesIn(folder.id).includes(j.bestandsnaam), j.bestandsnaam)
+  ok("the answer names the akte, says it is in the dossier, and does not carry the file", j.akte.akte === "Hyp4 55027/189" && j.akte.bewaard === true && j.akte.pdf === true && j.bestand === undefined && j.akte.doorNaam.length > 0)
+  const akteDoc = fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-55027-189") as Record<string, any>
+  ok("it is recorded with the products, as an akte", akteDoc?.product === "akte" && akteDoc.geleverd === true && akteDoc.bewaard === true && akteDoc.contentType === "application/pdf" && akteDoc.bezigTot === undefined && akteDoc.aantal === 1)
+  ok("the list of akten has it, the list of products does not", (await akten("A1")).length === 1 && (await akten("A1"))[0].akte === "Hyp4 55027/189" && (await (await producten("A1", "tok-admin")).json()).producten.length === productenVoor)
+  const akteLog = gelogd("kadaster_product_gekocht").slice(-1)[0]
+  const akteDetails = (akteLog.details || {}) as Record<string, unknown>
+  ok("the order is logged without the deel and nummer", akteDetails.product === "Akte" && akteDetails.uitkomst === "geleverd" && !JSON.stringify(akteLog).includes("55027"))
+  r = await open("A1", "akte-4-55027-189", "tok-admin")
+  ok("the stored akte can be opened from the dossier", r.status === 200 && r.headers.get("Content-Type") === "application/pdf" && Buffer.from(await r.arrayBuffer()).equals(PDF))
+
+  k0 = kadaster().length
+  r = await akte("A1", "tok-admin", LEVERING)
+  ok("an akte that is there is not ordered again", r.status === 409 && (await r.json()).code === "bestaat" && kadaster().length === k0)
+  r = await akte("A1", "tok-admin", { ...LEVERING, opnieuw: true })
+  ok("unless the colleague asks for it", r.status === 200 && kadaster().length === k0 + 1 && (fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-55027-189") as Record<string, any>).aantal === 2)
+  k0 = kadaster().length
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 55028, bevestigd: false })
+  ok("never without the confirmation", r.status === 400 && (await r.json()).code === "bevestigen" && kadaster().length === k0)
+  for (const fout of [{ register: 5 }, { register: 2 }, { deel: 0 }, { deel: 100000 }, { deel: "abc" }, { nummer: 0 }, { nummer: 1000 }, { reeks: "x1" }, { reeks: "<script>" }]) {
+    r = await akte("A1", "tok-admin", { ...LEVERING, deel: 60000, ...fout })
+    ok(`refused before the Kadaster is asked: ${JSON.stringify(fout)}`, r.status === 400 && kadaster().length === k0)
+  }
+  r = await akte("A1", "tok-adviser", LEVERING)
+  ok("an adviser cannot order an akte", r.status === 401 && kadaster().length === k0)
+  r = await akte("A1", undefined, LEVERING)
+  ok("nor can somebody who is not logged in", r.status === 401 && kadaster().length === k0)
+  r = await akte("BESTAAT-NIET", "tok-admin", LEVERING)
+  ok("an aanvraag that does not exist: nothing is ordered", r.status === 404 && kadaster().length === k0)
+
+  r = await akte("A1", "tok-admin", { register: "4", deel: "2", nummer: "38", reeks: " MDB ", bevestigd: true })
+  j = await r.json()
+  const oud = new URL(kadaster()[k0]?.url ?? "https://x.test")
+  ok("an old akte with a reeks: typed as text, the reeks goes with the request", r.status === 200 && oud.pathname === "/kik-inzage/v6/brondocument/deelennummer/2/4/2/38" && oud.searchParams.get("reeks") === "MDB" && j.akte.akte === "Hyp4 2/38 MDB" && !!fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-2-38-mdb"))
+  r = await akte("A1", "tok-admin", { register: 3, deel: 51105, nummer: 173, bevestigd: true })
+  ok("an akte from the register of mortgages", r.status === 200 && new URL(kadaster()[k0 + 1].url).pathname === "/kik-inzage/v6/brondocument/deelennummer/2/3/51105/173")
+
+  // The Kadaster refuses or does not answer: nothing is recorded, so it can be tried again.
+  const weigering = async (stand: typeof product, status: number, code: string, naam: string) => {
+    product = stand
+    const voor = kadaster().length
+    const res = await akte("A1", "tok-admin", { ...LEVERING, deel: 70000 })
+    const b = await res.json()
+    product = "ok"
+    ok(naam, res.status === status && b.code === code && kadaster().length === voor + 1 && !fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-70000-189"), `${res.status} ${b.code}`)
+  }
+  await weigering("404", 404, "niet_gevonden", "the Kadaster does not know the akte: said so, nothing recorded")
+  await weigering("403", 403, "geen_recht", "the account has no right: said so, nothing recorded")
+  await weigering("500", 502, "storing", "the Kadaster cannot deliver: said so, nothing recorded")
+  await weigering("weg", 504, "onbekend", "no answer: the colleague is told to look in Mijn Kadaster first, nothing recorded")
+  await login("tok-admin")
+  akteStand = "geen_adres"
+  d0 = downloads().length
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 70001 })
+  j = await r.json()
+  ok("the Kadaster answers without a file: its message is shown, nothing is fetched or recorded", r.status === 422 && j.code === "niet_geleverd" && j.meldingen[0] === "Het brondocument is niet aanwezig." && downloads().length === d0 && !fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-70001-189"))
+
+  // Delivered, but the file cannot be fetched: it must not be ordered a second time.
+  akteStand = "ok"; akteDownload = "500"
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 70002 })
+  j = await r.json()
+  const nietOpgehaald = fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-70002-189") as Record<string, any>
+  ok("delivered but the file could not be fetched: the screen says where the akte is", r.status === 502 && j.code === "niet_opgehaald" && /Mijn Kadaster/.test(j.error) && /niet opnieuw/.test(j.error))
+  ok("and it is recorded as delivered, without a file", nietOpgehaald?.geleverd === true && nietOpgehaald.bewaard === false && nietOpgehaald.bezigTot === undefined && (await akten("A1")).some((a) => a.akte === "Hyp4 70002/189" && a.bewaard === false))
+  akteDownload = "pdf"
+  k0 = kadaster().length
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 70002 })
+  ok("so a second click does not order and pay again", r.status === 409 && kadaster().length === k0)
+  akteStand = "vreemd_adres"
+  d0 = downloads().length
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 70003 })
+  ok("an address that is not of the Kadaster is never fetched, so the token goes nowhere else", r.status === 502 && (await r.json()).code === "niet_opgehaald" && downloads().length === d0)
+  akteStand = "ok"
+
+  // An old akte that is a scan and no pdf.
+  akteDownload = "tif"
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 70004 })
+  j = await r.json()
+  ok("a file that is no pdf is stored as what it is", r.status === 200 && j.bestandsnaam.endsWith(".tif") && j.akte.pdf === false && (fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-70004-189") as Record<string, any>).contentType === "image/tiff")
+  r = await open("A1", "akte-4-70004-189", "tok-admin")
+  ok("and served as what it is", r.status === 200 && r.headers.get("Content-Type") === "image/tiff")
+  akteDownload = "pdf"
+
+  // The dossier cannot take the file: the browser gets it.
+  fakeDrive.failures.PUT = 5
+  r = await akte("A1", "tok-admin", { ...LEVERING, deel: 70005 })
+  j = await r.json()
+  fakeDrive.failures.PUT = 0
+  ok("the dossier refuses the file: the browser gets it to save, and it is recorded as not in the dossier", r.status === 200 && j.akte.bewaard === false && Buffer.from(j.bestand, "base64").equals(PDF) && (fakeDb.read("aanvragen/A1/kadaster_producten", "akte-4-70005-189") as Record<string, any>).bewaard === false)
+
+  // Two clicks at the same moment.
+  k0 = kadaster().length
+  productDelayMs = 60
+  const [akteEen, akteTwee] = await Promise.all([akte("A1", "tok-admin", { ...LEVERING, deel: 70006 }), akte("A1", "tok-admin", { ...LEVERING, deel: 70006 })])
+  productDelayMs = 0
+  ok("two clicks at once give one order", kadaster().length === k0 + 1 && [akteEen.status, akteTwee.status].sort().join() === "200,409")
 
   /* ---------- nothing leaked, nothing else touched ---------- */
   ok("no answer of the Kadaster routes and no log line ever held a token or the secret", !geheimen(JSON.stringify(activity)))

@@ -29,7 +29,7 @@
 
 import { createHash, randomBytes } from "crypto"
 import { adminDb } from "@/lib/firebase-admin"
-import type { KikObject, KikOmgeving, KikProduct } from "@/lib/kik-producten"
+import type { KikAkte, KikObject, KikOmgeving, KikProduct } from "@/lib/kik-producten"
 
 const AUTHORIZE_URL = "https://authorization.kadaster.nl/auth/oauth/v2/authorize"
 const TOKEN_URL = "https://authorization.kadaster.nl/auth/oauth/v2/token"
@@ -336,4 +336,123 @@ export async function haalProduct(
   if (status === 404) return { ok: false, reden: "niet_gevonden", meldingen: metDetail }
   console.error("[kadaster-kik] the Kadaster answered", status, "for", product)
   return { ok: false, reden: "storing", meldingen: metDetail }
+}
+
+/* ---------- ordering an akte ---------- */
+
+// The code of the Kadaster for the registers of onroerende zaken, the first
+// part of "OZ4 55027/189". The second part is the register: 3 or 4.
+// NOT SEEN IN A REAL ANSWER when this was written (2026-12-08): the
+// specification gives two whole numbers without their meaning. 2 for
+// onroerende zaken is how other software that orders at the Kadaster names
+// it; the register number is in the Kadasterregeling. When the first real
+// order is refused, this is the first place to look.
+const SOORT_REGISTER_ONROERENDE_ZAKEN = 2
+
+const AKTE_DOWNLOAD_MAX = 40 * 1024 * 1024
+
+export type AkteResultaat =
+  | { ok: true; bestand: Buffer; soort: "pdf" | "tif" | "zip" | "anders"; ordernummer: string; meldingen: string[] }
+  // The reasons of ProductResultaat, and one more:
+  // "niet_opgehaald": the Kadaster delivered the akte (and charged it) but the
+  //   file could not be fetched from the address it gave. The akte is in Mijn
+  //   Kadaster; it must not be ordered again.
+  | { ok: false; reden: "niet_geleverd" | "niet_gekoppeld" | "geen_recht" | "ongeldig" | "niet_gevonden" | "storing" | "onbekend" | "niet_opgehaald"; ordernummer?: string; meldingen: string[] }
+
+function soortBestand(b: Buffer): "pdf" | "tif" | "zip" | "anders" {
+  const kop = b.subarray(0, 5).toString("latin1")
+  if (kop === "%PDF-") return "pdf"
+  if (kop.startsWith("II*\u0000") || kop.startsWith("MM\u0000*")) return "tif"
+  if (kop.startsWith("PK")) return "zip"
+  return "anders"
+}
+
+/**
+ * Orders one akte (KIK Inzage: "brondocument") by its register, deel and
+ * nummer. Never throws. Calling this costs money in the real environment:
+ * only after the colleague confirmed, and never twice for one click.
+ *
+ * The Kadaster does not send the akte itself but an address to fetch it from.
+ * That address is only fetched when it is an https address of the Kadaster,
+ * because the token goes with the request.
+ */
+export async function haalAkte(
+  cfg: KikConfig,
+  token: string,
+  akte: KikAkte,
+  ref: { klantreferentie: string; gebruikeridentificatie: string },
+): Promise<AkteResultaat> {
+  const query = new URLSearchParams({ klantreferentie: ref.klantreferentie.slice(0, 20) })
+  if (ref.gebruikeridentificatie) query.set("gebruikeridentificatie", ref.gebruikeridentificatie.slice(0, 20))
+  if (akte.reeks) query.set("reeks", akte.reeks)
+  const url = `${cfg.apiBase}/brondocument/deelennummer/${SOORT_REGISTER_ONROERENDE_ZAKEN}/${akte.register}/${akte.deel}/${akte.nummer}?${query.toString()}`
+
+  const haal = async (adres: string, accept: string) => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), PRODUCT_TIMEOUT_MS)
+    try {
+      return await fetch(adres, { headers: { Authorization: `Bearer ${token}`, Accept: accept }, signal: controller.signal, cache: "no-store" })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  let status = 0
+  let body: unknown = null
+  try {
+    const res = await haal(url, "application/json")
+    status = res.status
+    try { body = await res.json() } catch { /* an answer that is no JSON is handled below */ }
+  } catch (err) {
+    console.error("[kadaster-kik] no answer for an akte", err instanceof Error ? err.name : "unknown")
+    return { ok: false, reden: "onbekend", meldingen: [] }
+  }
+
+  const meldingen = meldingenVan(body)
+  if (status !== 200) {
+    const detail = text((body as Record<string, unknown> | null)?.detail).trim()
+    const metDetail = detail && meldingen.length === 0 ? [detail.slice(0, 300)] : meldingen
+    if (status === 401) return { ok: false, reden: "niet_gekoppeld", meldingen: [] }
+    if (status === 403) return { ok: false, reden: "geen_recht", meldingen: [] }
+    if (status === 400 || status === 406) return { ok: false, reden: "ongeldig", meldingen: metDetail }
+    if (status === 404) return { ok: false, reden: "niet_gevonden", meldingen: metDetail }
+    console.error("[kadaster-kik] the Kadaster answered", status, "for an akte")
+    return { ok: false, reden: "storing", meldingen: metDetail }
+  }
+
+  const deel = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {})
+  const b = deel(body)
+  const geleverd = deel(b.geleverdProduct)
+  const ordernummer = text(deel(b.productGegevens).productieordernummer).slice(0, 60)
+  // An answer that carries the document itself, as the other products do.
+  if (text(geleverd.pdf)) {
+    const bestand = Buffer.from(text(geleverd.pdf), "base64")
+    if (soortBestand(bestand) === "pdf") return { ok: true, bestand, soort: "pdf", ordernummer, meldingen }
+  }
+  const adres = text(deel(geleverd.product).downloadUrl) || text(deel(geleverd.authentiekeAkte).downloadUrl)
+  if (!adres) return { ok: false, reden: "niet_geleverd", meldingen }
+
+  // From here on the akte is delivered and charged.
+  let veilig = false
+  try {
+    const u = new URL(adres)
+    veilig = u.protocol === "https:" && (u.hostname === "kadaster.nl" || u.hostname.endsWith(".kadaster.nl"))
+  } catch { /* not an address */ }
+  if (!veilig) {
+    console.error("[kadaster-kik] the address of an akte is not one of the Kadaster")
+    return { ok: false, reden: "niet_opgehaald", ordernummer, meldingen }
+  }
+  try {
+    const res = await haal(adres, "application/pdf, */*")
+    if (!res.ok) {
+      console.error("[kadaster-kik] fetching an akte answered", res.status)
+      return { ok: false, reden: "niet_opgehaald", ordernummer, meldingen }
+    }
+    const bestand = Buffer.from(await res.arrayBuffer())
+    if (bestand.length === 0 || bestand.length > AKTE_DOWNLOAD_MAX) return { ok: false, reden: "niet_opgehaald", ordernummer, meldingen }
+    return { ok: true, bestand, soort: soortBestand(bestand), ordernummer, meldingen }
+  } catch (err) {
+    console.error("[kadaster-kik] fetching an akte failed:", err instanceof Error ? err.name : "unknown")
+    return { ok: false, reden: "niet_opgehaald", ordernummer, meldingen }
+  }
 }

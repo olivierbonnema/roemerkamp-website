@@ -106,7 +106,84 @@ export interface KikGekocht {
   ordernummer: string
   // false when the pdf could not be put in the dossier of the aanvraag.
   bewaard: boolean
+  // The name of the pdf in the dossier folder of the aanvraag in SharePoint.
+  bestandsnaam: string
   // How often this product was ordered for this object.
+  aantal: number
+  meldingen: string[]
+}
+
+/* ---------- an akte from the public registers ---------- */
+
+// Olivier, 2026-12-07: "is het ook mogelijk om vanuit het portaal de akte van
+// levering op te vragen?", and the next day: "Bouw 3 ook in".
+//
+// An akte is named by the register it is in and its deel and nummer, written
+// by the Kadaster as "Hyp4 55027/189" (older ones with a reeks behind it, the
+// name of the office of that time). The eigendomsinformatie names the akte a
+// right comes from in that way. KIK Inzage calls an akte a "brondocument".
+//
+//   register 4: Hypotheken 4, the deeds of transfer (the akte van levering)
+//               and all other deeds
+//   register 3: Hypotheken 3, mortgages and seizures
+//
+// Only the registers for onroerende zaken; ships and aircraft are not offered.
+
+export type AkteRegister = 3 | 4
+
+export const AKTE_REGISTERS: Record<AkteRegister, { naam: string; uitleg: string }> = {
+  4: { naam: "Hypotheken 4", uitleg: "akte van levering en andere akten" },
+  3: { naam: "Hypotheken 3", uitleg: "hypotheken en beslagen" },
+}
+
+export interface KikAkte {
+  register: AkteRegister
+  deel: number
+  nummer: number
+  // "" for an akte of the present registers.
+  reeks: string
+}
+
+const REEKS = /^[A-Za-z][A-Za-z '-]{0,29}$/
+
+export function isKikAkte(v: unknown): v is KikAkte {
+  if (!v || typeof v !== "object") return false
+  const a = v as Record<string, unknown>
+  return (
+    (a.register === 3 || a.register === 4) &&
+    typeof a.deel === "number" && Number.isInteger(a.deel) && a.deel >= 1 && a.deel <= 99999 &&
+    typeof a.nummer === "number" && Number.isInteger(a.nummer) && a.nummer >= 1 && a.nummer <= 999 &&
+    typeof a.reeks === "string" && (a.reeks === "" || REEKS.test(a.reeks))
+  )
+}
+
+/** What the form holds, as an akte. null when it is not one. */
+export function leesAkte(v: { register?: unknown; deel?: unknown; nummer?: unknown; reeks?: unknown }): KikAkte | null {
+  const getal = (x: unknown) => (typeof x === "number" ? x : typeof x === "string" && /^[0-9]{1,5}$/.test(x.trim()) ? Number(x.trim()) : NaN)
+  const register = getal(v.register)
+  const akte = { register, deel: getal(v.deel), nummer: getal(v.nummer), reeks: typeof v.reeks === "string" ? v.reeks.trim().replace(/\s+/g, " ") : "" }
+  return isKikAkte(akte) ? akte : null
+}
+
+/** "Hyp4 55027/189", as the Kadaster writes it. */
+export const akteNaam = (a: KikAkte) => `Hyp${a.register} ${a.deel}/${a.nummer}${a.reeks ? ` ${a.reeks}` : ""}`
+
+/** A key for an akte that is safe as a document id. */
+export const akteSleutel = (a: KikAkte) => `akte-${a.register}-${a.deel}-${a.nummer}${a.reeks ? `-${a.reeks.toLowerCase().replace(/[^a-z]+/g, "")}` : ""}`
+
+// An akte that was ordered for an aanvraag, as the screen gets it.
+export interface KikAkteGekocht {
+  id: string
+  // "Hyp4 55027/189"
+  akte: string
+  omgeving: "eto" | "productie"
+  gekochtOp: number
+  doorNaam: string
+  ordernummer: string
+  bewaard: boolean
+  bestandsnaam: string
+  // false when the Kadaster delivered something that is not a pdf (an old scan): it cannot be shown in the window.
+  pdf: boolean
   aantal: number
   meldingen: string[]
 }

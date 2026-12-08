@@ -45,6 +45,7 @@ function gekochtVan(id: string, d: Record<string, unknown>): KikGekocht | null {
     doorNaam: text(d.doorNaam),
     ordernummer: text(d.ordernummer),
     bewaard: d.bewaard === true,
+    bestandsnaam: text(d.bestandsnaam),
     aantal: num(d.aantal) || 1,
     meldingen: Array.isArray(d.meldingen) ? d.meldingen.filter((m): m is string => typeof m === "string") : [],
   }

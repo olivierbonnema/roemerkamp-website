@@ -96,7 +96,7 @@ export function KadasterDialog({ aanvraagId, naam, klaarzetten, onClose }: { aan
 
   return (
     <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="kadaster-title" className="bg-[#F7F7F9] rounded-xl border border-gray-200 shadow-xl w-full max-w-2xl max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="kadaster-title" className="bg-[#F7F7F9] rounded-xl border border-gray-200 shadow-xl w-full max-w-4xl max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="px-6 pt-6 pb-4 border-b border-gray-200 bg-white shrink-0">
           <h3 id="kadaster-title" className="font-serif text-xl text-[#1E3A5F]">Kadaster</h3>
           <p className="text-sm font-sans text-gray-500 mt-1">{naam}</p>
