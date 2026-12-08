@@ -342,17 +342,29 @@ export async function haalProduct(
 
 // The address of an akte is /brondocument/deelennummer/{soortRegister}/{registercode}/{deel}/{nummer}.
 // The specification gives the two first parts as whole numbers without their
-// meaning. In the model of the Kadaster (TypeDeelEnNummer):
-//   soortRegister  the kind of deed: 3 (Hyp3, mortgages and seizures) or
-//                  4 (Hyp4, transfers and everything else)
-//   registercode   what the register is about: 2 is onroerende zaken (the
-//                  others are ships and aircraft)
-// So "Onroerende Zaken Hyp4 59356/124" is /4/2/59356/124.
+// meaning. What they are was found out from the answers of the Kadaster to
+// Olivier's first real orders on 2026-12-08:
 //
-// The first version (2026-12-08, 11:00) had the two the wrong way round and
-// sent /2/4/...; the Kadaster answered Olivier's first real orders with
-// KIKI_0301 "Gevraagde product kan niet geleverd worden". Fixed the same
-// morning. The value 2 is still not confirmed by a delivered akte.
+//   sent      answer of the Kadaster
+//   /2/3/...  "Gevraagde product kan niet geleverd worden" (KIKI_0301): the
+//             request was valid, but there is no such deed
+//   /4/2/...  "soortRegister [4] voldoet niet aan [Waarde moet een geldige
+//             optie zijn uit de lijst SoortRegister]"
+//
+// So soortRegister is a code from a list in which 2 exists and 4 does not: it
+// is not the number in "Hyp4". In the value list of the Kadaster the kind of
+// deed is 1 for Hyp3 (mortgages and seizures) and 2 for Hyp4 (transfers and
+// everything else). registercode is what the register is about: 2 for
+// onroerende zaken (the others are ships and aircraft). That also explains
+// the first answer: /2/3/ asked for a deed of transfer of a ship.
+//
+// So "Onroerende Zaken Hyp4 59356/124" is /2/2/59356/124 and
+// "Hyp3 61559/116" is /1/2/61559/116.
+//
+// NOT YET CONFIRMED BY A DELIVERED AKTE. The portal never tries a second
+// combination by itself: another combination can be another deed, which
+// would be delivered and charged.
+const SOORT_REGISTER: Record<3 | 4, number> = { 3: 1, 4: 2 }
 const REGISTERCODE_ONROERENDE_ZAKEN = 2
 
 const AKTE_DOWNLOAD_MAX = 40 * 1024 * 1024
@@ -391,7 +403,7 @@ export async function haalAkte(
   const query = new URLSearchParams({ klantreferentie: ref.klantreferentie.slice(0, 20) })
   if (ref.gebruikeridentificatie) query.set("gebruikeridentificatie", ref.gebruikeridentificatie.slice(0, 20))
   if (akte.reeks) query.set("reeks", akte.reeks)
-  const url = `${cfg.apiBase}/brondocument/deelennummer/${akte.register}/${REGISTERCODE_ONROERENDE_ZAKEN}/${akte.deel}/${akte.nummer}?${query.toString()}`
+  const url = `${cfg.apiBase}/brondocument/deelennummer/${SOORT_REGISTER[akte.register]}/${REGISTERCODE_ONROERENDE_ZAKEN}/${akte.deel}/${akte.nummer}?${query.toString()}`
 
   const haal = async (adres: string, accept: string) => {
     const controller = new AbortController()
