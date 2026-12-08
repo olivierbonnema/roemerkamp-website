@@ -180,22 +180,39 @@ async function main() {
     { adres: "Kerkweg 12, Voorbeeldstad", aanduiding: "Voorbeeldstad C 987", eigenaren: [], hypotheken: [], beslagen: [], geenHypotheken: false, geenBeslagen: false },
     { adres: "Dorpsstraat 1, Voorbeeldstad", aanduiding: "Voorbeeldstad B 1234", eigenaren: ["J. Jansen (eigendom, 1/1)"], hypotheken: [{ hypotheekhouder: "Voorbeeldbank N.V.", bedrag: 350000, datum: "12-03-2019" }], beslagen: [], geenHypotheken: false, geenBeslagen: true },
   ])
-  eq("a mortgage registered now is not put in the termsheet as one that stays", objecten.map((o: any) => [o.hypotheekRank, o.priorLienholders]), [["1e", []], ["1e", []]])
+  eq("the mortgage the Kadaster has on an onderpand goes into the termsheet as the one before the new mortgage, with the lender and the registered amount; the outstanding amount is left open", objecten.map((o: any) => [o.hypotheekRank, o.priorLienholders]), [["2e", [{ name: "Voorbeeldbank N.V.", inschrijving: 350000, currentOwed: 0 }]], ["1e", []]])
+  eq("the answer says what was taken over", lezen.overgenomen, [{ adres: "Dorpsstraat 1, Voorbeeldstad", rang: "2e", aantal: 1, meer: false }])
 
   sdk.antwoord = pre(() => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "2e" })))
   r = await vraagExtract()
   eq("with a rank from a document, the lender before it comes along", [r.json.termsheetData.objects[0].hypotheekRank, r.json.termsheetData.objects[0].priorLienholders], ["2e", ANTWOORD.priorLienholders])
   sdk.antwoord = pre(() => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "eerste" })))
   r = await vraagExtract()
-  eq("a rank that is no rank is ignored", r.json.termsheetData.objects[0].hypotheekRank, "1e")
+  eq("a rank that is no rank is ignored: the rank from the Kadaster stands", r.json.termsheetData.objects[0].hypotheekRank, "2e")
+  sdk.antwoord = pre(() => tekst(JSON.stringify({ ...ANTWOORD, hypotheekRank: "1e" })))
+  r = await vraagExtract()
+  eq("a document that says the new mortgage is first goes over the Kadaster: nothing before it, and nothing reported as taken over", [r.json.termsheetData.objects[0].hypotheekRank, r.json.termsheetData.objects[0].priorLienholders, r.json.source.lezen.overgenomen], ["1e", [], []])
+  const drie = JSON.parse(JSON.stringify(ANTWOORD))
+  drie.objects[1].bestaandeHypotheken = [
+    { hypotheekhouder: "Derde Bank", bedrag: 100000, datum: "2021-06-01" }, { hypotheekhouder: "Eerste Bank", bedrag: 400000, datum: "12-03-2015" },
+    { hypotheekhouder: "Vierde Bank", bedrag: 50000, datum: "2023-01-10" }, { hypotheekhouder: "Tweede Bank", bedrag: 200000, datum: "2018-09-30" },
+  ]
+  sdk.antwoord = pre(() => tekst(JSON.stringify(drie)))
+  r = await vraagExtract()
+  eq("several mortgages: the oldest first, three at most, and the new one is fourth", [r.json.termsheetData.objects[0].hypotheekRank, r.json.termsheetData.objects[0].priorLienholders.map((p: any) => p.name), r.json.source.lezen.overgenomen[0]], ["4e", ["Eerste Bank", "Tweede Bank", "Derde Bank"], { adres: "Dorpsstraat 1, Voorbeeldstad", rang: "4e", aantal: 3, meer: true }])
+  sdk.antwoord = pre(() => tekst(JSON.stringify(ANTWOORD)))
+  await fakeDb.collection("aanvragen").doc("a1").update({ quote: { version: 1, savedAt: "2026-12-08T10:00:00.000Z", savedBy: "bea@beheer.test", text: "x", textManual: false, data: { loanAmount: 250000, looptijdMaanden: 24, rentePct: 8, objects: [{ address: "Dorpsstraat 1, Voorbeeldstad", waarde: 500000, noun: "de woning", hypotheekRank: "1e", priorLienholders: [] }] } } })
+  r = await vraagExtract()
+  ok("a saved quote that puts the new mortgage first: the banner does not claim the Kadaster's mortgage was taken over", r.json.termsheetData.objects[0].hypotheekRank === "1e" && r.json.source.lezen.overgenomen.length === 0, JSON.stringify([r.json.termsheetData.objects[0].hypotheekRank, r.json.source.lezen.overgenomen]))
+  await fakeDb.collection("aanvragen").doc("a1").update({ quote: null })
 
   /* ---------- an omschrijving that is no copy ---------- */
   const anders = JSON.parse(JSON.stringify(ANTWOORD))
   anders.objects[1].kadastraleOmschrijving = "Woonhuis aan de Dorpsstraat 1 te Voorbeeldstad, kadastraal bekend Voorbeeldstad B 1234, groot 3 are en 12 centiare"
   sdk.antwoord = pre(() => tekst(JSON.stringify(anders)))
   r = await vraagExtract()
-  eq("it is still put in the form", r.json.termsheetData.objects[0].description, anders.objects[1].kadastraleOmschrijving)
-  eq("but reported as not found in the documents", r.json.source.lezen.omschrijvingen[1], { adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: null })
+  eq("it is still put in the form, with the article it lacks", r.json.termsheetData.objects[0].description, `het w${anders.objects[1].kadastraleOmschrijving.slice(1)}`)
+  eq("but reported as not found in the documents", r.json.source.lezen.omschrijvingen[1], { adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: null, lidwoord: ["het"] })
 
   /* ---------- an object the form does not have ---------- */
   const extra = JSON.parse(JSON.stringify(ANTWOORD))
@@ -326,6 +343,20 @@ async function main() {
   r = await vraagExtract()
   eq("the model answers something else for the same onderpand: what the rule cut out of the deed stands", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen.find((o: any) => o.adres.startsWith("Dorpsstraat 1"))?.regel], [AKTE, true])
   ok("one report per onderpand, not two", r.json.source.lezen.omschrijvingen.filter((o: any) => o.adres.startsWith("Dorpsstraat 1")).length === 1)
+
+  /* ---------- the article the deed left out ---------- */
+  const KAAL = "bedrijfsgebouw met ondergrond en erf, plaatselijk bekend 1234 AB Voorbeeldstad, Dorpsstraat 1, kadastraal bekend gemeente Voorbeeldstad, sectie A nummer 4321, groot twee en vijftig are (52.00 a)"
+  await seed({ objects: [{ objectAdres: "Dorpsstraat 1", objectPostcode: "1234 AB", objectPlaats: "Voorbeeldstad" }] })
+  map = [{ id: "k6", name: "Kadaster Akte Hyp4 1-2 2026-12-08.pdf", inhoud: LEVERING(KAAL) }]
+  sdk.antwoord = pre(() => geenTegoed())
+  r = await vraagExtract()
+  eq("a deed that starts the description without an article: 'het' goes in front, and the report says it is not in the deed", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen[0].lidwoord, r.json.source.lezen.omschrijvingen[0].zonderLidwoord], [`het ${KAAL}`, ["het"], undefined])
+  map = [{ id: "k7", name: "Kadaster Akte Hyp4 1-2 2026-12-08.pdf", inhoud: LEVERING(KAAL.replace("bedrijfsgebouw", "vrijstaand bedrijfsgebouw")) }]
+  r = await vraagExtract()
+  eq("a first word the portal does not know: nothing is added and the adviser is told", [r.json.termsheetData.objects[0].description.startsWith("vrijstaand bedrijfsgebouw"), r.json.source.lezen.omschrijvingen[0].lidwoord, r.json.source.lezen.omschrijvingen[0].zonderLidwoord], [true, undefined, true])
+  map = [{ id: "k8", name: "akte.pdf", inhoud: `PDF:AKTE VAN LEVERING\nHeden verschenen voor mij, mr. Anna Adelaar, notaris te Voorbeeldstad, de comparanten.\nVerkoper levert op grond daarvan aan koper, die bij deze aanvaardt:\nI.\n${KAAL};\nII. parkeerplaatsen gelegen aan de Dorpsstraat te Voorbeeldstad, kadastraal bekend gemeente Voorbeeldstad, sectie A nummer 4322, groot een are;\nde sub I en II vermelde registergoederen hierna tezamen te noemen het verkochte.` }]
+  r = await vraagExtract()
+  ok("two registergoederen in one omschrijving: each gets its own article", r.json.termsheetData.objects[0].description.startsWith("het bedrijfsgebouw") && r.json.termsheetData.objects[0].description.includes("; de parkeerplaatsen gelegen") && JSON.stringify(r.json.source.lezen.omschrijvingen[0].lidwoord) === '["het","de"]')
 
   await seed({ objects: [{ objectAdres: "Dorpsstraat 1", objectPostcode: "1234 AB", objectPlaats: "Voorbeeldstad" }] })
   const TWEE = `PDF:AKTE VAN LEVERING\nHeden verschenen voor mij, mr. Anna Adelaar, notaris te Voorbeeldstad, de comparanten.\nVerkoper levert op grond daarvan aan koper, die bij deze aanvaardt:\nI.\n${AKTE};\nII. een perceel grond gelegen aan de Dorpsstraat te Voorbeeldstad, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1235, groot een are;\nde sub I en II vermelde registergoederen hierna tezamen te noemen het verkochte.`

@@ -55,7 +55,13 @@ ok("one that is no copy asks to lay it next to the akte", t.includes("Let op: de
 ok("owner, parcel and mortgage of the Kadaster are shown", t.includes("Dorpsstraat 1, Voorbeeldstad, kadastraal Voorbeeldstad B 1234") && t.includes("Eigenaar: J. Jansen (eigendom, 1/1)") && /Ingeschreven hypotheek: Voorbeeldbank N\.V\., € 350\.000, 12-03-2019/.test(t))
 ok("a beslag without a name or amount is still shown", t.includes("Beslag: Ontvanger"))
 ok("no mortgage and no beslag is said in words", t.includes("Geen hypotheken ingeschreven") && t.includes("Geen beslagen ingeschreven"))
-ok("it says the mortgages are not in the termsheet", t.includes("Deze hypotheken staan niet in de termsheet."))
+ok("a mortgage that was not taken over is said not to be in the termsheet", t.includes("staat niet in de termsheet"))
+const over2 = tekst({ ...vol, overgenomen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", rang: "2e", aantal: 1, meer: false }] })
+ok("a mortgage that was taken over: where it stands, which rank, and what is left to fill in", over2.includes("De ingeschreven hypotheek op Dorpsstraat 1, Voorbeeldstad staat in de termsheet als voorgaande hypotheek, met het recht van hypotheek op 2e. Vul de actuele hoofdsom in. Wordt een hypotheek met deze lening afgelost, kies dan een lager recht van hypotheek.") && !over2.includes("staat niet in de termsheet"))
+ok("more than three: said", tekst({ ...vol, overgenomen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", rang: "4e", aantal: 3, meer: true }] }).includes("De 3 ingeschreven hypotheken op Dorpsstraat 1, Voorbeeldstad staan in de termsheet") && tekst({ ...vol, overgenomen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", rang: "4e", aantal: 3, meer: true }] }).includes("Het Kadaster noemt er meer dan drie"))
+const metHet = html({ ...vol, omschrijvingen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: "akte.pdf", regel: true, zeker: true, aantal: 1, lidwoord: ["het"] }] }).replace(/<[^>]+>/g, "").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ")
+ok("an article the portal added is named, with that it is not in the deed", metHet.includes('Voor de omschrijving van Dorpsstraat 1, Voorbeeldstad is het lidwoord "het" gezet. Dat staat niet in de akte.'), metHet.slice(0, 400))
+ok("an article the portal could not choose is asked of the adviser", tekst({ ...vol, omschrijvingen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: "akte.pdf", regel: true, zeker: true, aantal: 1, zonderLidwoord: true }] }).includes("Let op: de omschrijving van Dorpsstraat 1, Voorbeeldstad begint zonder lidwoord. Zet er zelf de, het of een voor."))
 ok("documents that were not read are named with the reason", t.includes("Niet gelezen: ID scan.pdf (het is een scan of foto en die is nog niet gelezen); cijfers.xlsx (dit soort bestand kan het portaal niet lezen)."))
 ok("a document the model read from a scan is marked in the list", t.includes("paspoort.pdf (scan of foto, gelezen door de AI)"))
 const uitScan = tekst({ ...vol, scans: ["Kadaster Akte Hyp4 12345-67.pdf"] })
@@ -69,7 +75,7 @@ ok("an empty report shows one line and nothing else", html(leeg).match(/<p/g)?.l
 /* ---------- something else in the session storage ---------- */
 ok("something that is no report is treated as none", geldigVerslag({ gelezen: "x" }) === null && geldigVerslag(null) === null && geldigVerslag("x") === null && geldigVerslag({ ...vol, kadaster: [{ adres: "x" }] }) === null)
 ok("and the banner does not break on it", tekst({ gelezen: 5, kadaster: "x" }) === eersteRegel(null).tekst && tekst(undefined) === eersteRegel(null).tekst)
-ok("a real report is one", JSON.stringify(geldigVerslag(vol)) === JSON.stringify({ ...vol, nietGeplaatst: [] }))
+ok("a real report is one", JSON.stringify(geldigVerslag(vol)) === JSON.stringify({ ...vol, nietGeplaatst: [], overgenomen: [] }))
 const oud = { ...vol } as Record<string, unknown>; delete oud.scans
 ok("a report from before scans were read has none", JSON.stringify(geldigVerslag(oud)?.scans) === "[]" && tekst(oud).includes("3 gelezen stukken"))
 

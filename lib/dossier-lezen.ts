@@ -258,6 +258,34 @@ export function koppelObjecten(formulier: string[], gelezen: string[]): (number 
   return uit
 }
 
+const RANGEN = ["1e", "2e", "3e", "4e"]
+
+// A date as the Kadaster or the model writes it, as a number to sort on; 0 when it is none.
+function dag(s: string): number {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.trim())
+  if (iso) return Number(iso[1] + iso[2] + iso[3])
+  const nl = /^(\d{1,2})-(\d{1,2})-(\d{4})/.exec(s.trim())
+  return nl ? Number(nl[3] + nl[2].padStart(2, "0") + nl[1].padStart(2, "0")) : 0
+}
+
+/**
+ * The mortgages the Kadaster has on an onderpand, as the termsheet wants them
+ * (Olivier, 2026-12-08: the inschrijving has to go straight into the
+ * termsheet): the lender and the registered amount per mortgage, the oldest
+ * first because that is the order of rank, and the rank that is left for the
+ * new mortgage. The outstanding amount is not in the Kadaster and stays 0 for
+ * the adviser to fill in. The termsheet knows four ranks, so at most three
+ * mortgages go before the new one; `meer` says there were more.
+ */
+export function voorgaandeHypotheken(hypotheken: KadasterHypotheek[]): { rang: string; priors: { name: string; inschrijving: number; currentOwed: number }[]; meer: boolean } {
+  const alle = hypotheken.filter((h) => h.hypotheekhouder || h.bedrag)
+  const opDatum = alle.every((h) => dag(h.datum) > 0)
+    ? alle.map((h, i) => ({ h, i })).sort((a, b) => dag(a.h.datum) - dag(b.h.datum) || a.i - b.i).map((x) => x.h)
+    : alle
+  const priors = opDatum.slice(0, RANGEN.length - 1).map((h) => ({ name: h.hypotheekhouder, inschrijving: h.bedrag, currentOwed: 0 }))
+  return { rang: RANGEN[priors.length], priors, meer: opDatum.length > priors.length }
+}
+
 /** What the answer to the browser says about the reading, shown above the form. */
 export interface Leesverslag {
   gelezen: string[]
@@ -273,7 +301,13 @@ export interface Leesverslag {
   // (lib/akte-omschrijving.ts); then `zeker` says whether the start and the
   // end were found the usual way and `aantal` how many registergoederen of the
   // deed are in it.
-  omschrijvingen: { adres: string; letterlijkUit: string | null; regel?: boolean; zeker?: boolean; aantal?: number }[]
+  // `lidwoord`: the articles the portal put in front ("het"), which are not in
+  // the deed; `zonderLidwoord`: a description starts without one and the
+  // portal did not know which to add (lib/lidwoord.ts).
+  omschrijvingen: { adres: string; letterlijkUit: string | null; regel?: boolean; zeker?: boolean; aantal?: number; lidwoord?: string[]; zonderLidwoord?: boolean }[]
+  // Onderpanden whose registered mortgages were put in the termsheet as
+  // mortgages that rank before the new one (voorgaandeHypotheken).
+  overgenomen?: { adres: string; rang: string; aantal: number; meer: boolean }[]
   // Registergoederen a used deed also describes and no onderpand took.
   nietGeplaatst?: { tekst: string; uit: string }[]
   kadaster: KadasterFeiten[]

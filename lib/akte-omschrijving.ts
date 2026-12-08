@@ -195,6 +195,8 @@ export interface AkteBron {
 
 export interface Geplaatst {
   tekst: string
+  // The registergoederen in `tekst`, each on its own.
+  delen: string[]
   uit: string
   zeker: boolean
   // How many registergoederen of the deed are in the text.
@@ -217,7 +219,7 @@ export function plaatsOmschrijvingen(adressen: string[], bronnen: AkteBron[]): {
   const nietGeplaatst: { tekst: string; uit: string }[] = []
   const gebruikt = new Set<AkteOmschrijving>()
   const zet = (i: number, bron: AkteBron, items: AkteOmschrijving[], zeker = true) => {
-    perObject[i] = { tekst: items.map((x) => x.tekst).join("; "), uit: bron.naam, zeker: zeker && items.every((x) => x.zeker), aantal: items.length }
+    perObject[i] = { tekst: items.map((x) => x.tekst).join("; "), delen: items.map((x) => x.tekst), uit: bron.naam, zeker: zeker && items.every((x) => x.zeker), aantal: items.length }
     items.forEach((x) => gebruikt.add(x))
   }
   adressen.forEach((adres, i) => {

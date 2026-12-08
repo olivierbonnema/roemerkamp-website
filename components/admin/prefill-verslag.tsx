@@ -22,7 +22,7 @@ export function geldigVerslag(v: unknown): Leesverslag | null {
   const k = l.kadaster as Record<string, unknown>[]
   if (!k.every((x) => x && [x.eigenaren, x.hypotheken, x.beslagen].every(Array.isArray))) return null
   // `scans` came later; a report without it has none.
-  return { ...(v as Leesverslag), scans: Array.isArray(l.scans) ? (l.scans as string[]) : [], nietGeplaatst: Array.isArray(l.nietGeplaatst) ? (l.nietGeplaatst as Leesverslag["nietGeplaatst"]) : [] }
+  return { ...(v as Leesverslag), scans: Array.isArray(l.scans) ? (l.scans as string[]) : [], nietGeplaatst: Array.isArray(l.nietGeplaatst) ? (l.nietGeplaatst as Leesverslag["nietGeplaatst"]) : [], overgenomen: Array.isArray(l.overgenomen) ? (l.overgenomen as Leesverslag["overgenomen"]) : [] }
 }
 
 export function eersteRegel(lezen: Leesverslag | null | undefined): { tekst: string; goed: boolean } {
@@ -71,6 +71,23 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
           </p>
         )
       ))}
+      {lezen && lezen.omschrijvingen.filter((o) => o.lidwoord?.length || o.zonderLidwoord).map((o, i) => (
+        o.zonderLidwoord ? (
+          <p key={`l${i}`} data-lidwoord="ontbreekt" className="text-amber-700 text-sm font-sans">
+            Let op: de omschrijving van {o.adres} begint zonder lidwoord. Zet er zelf de, het of een voor.
+          </p>
+        ) : (
+          <p key={`l${i}`} data-lidwoord="toegevoegd" className="text-emerald-800 text-sm font-sans">
+            Voor de omschrijving van {o.adres} is het lidwoord &ldquo;{(o.lidwoord ?? []).join(" en ")}&rdquo; gezet. Dat staat niet in de akte.
+          </p>
+        )
+      ))}
+      {lezen && (lezen.overgenomen ?? []).map((v, i) => (
+        <p key={`v${i}`} data-overgenomen className="text-emerald-800 text-sm font-sans">
+          De {v.aantal === 1 ? "ingeschreven hypotheek" : `${v.aantal} ingeschreven hypotheken`} op {v.adres} {v.aantal === 1 ? "staat" : "staan"} in de termsheet als voorgaande hypotheek, met het recht van hypotheek op {v.rang}. Vul de actuele hoofdsom in. Wordt een hypotheek met deze lening afgelost, kies dan een lager recht van hypotheek.
+          {v.meer ? " Het Kadaster noemt er meer dan drie; de termsheet kent er niet meer." : ""}
+        </p>
+      ))}
       {lezen && (lezen.nietGeplaatst ?? []).map((n, i) => (
         <p key={`n${i}`} data-niet-geplaatst className="text-amber-700 text-sm font-sans">
           In {n.uit} staat nog een registergoed dat bij geen onderpand is gezet: &ldquo;{n.tekst}&rdquo;
@@ -99,9 +116,9 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
               {k.geenBeslagen && <li>Geen beslagen ingeschreven</li>}
             </ul>
           ))}
-          {lezen.kadaster.some((k) => k.hypotheken.length > 0) && (
+          {lezen.kadaster.some((k) => k.hypotheken.length > 0 && !(lezen.overgenomen ?? []).some((v) => v.adres === k.adres)) && (
             <p className="text-emerald-800">
-              Deze hypotheken staan niet in de termsheet. Blijft er een staan voor de nieuwe lening, kies dan bij het onderpand het recht van hypotheek en vul hem daar in.
+              Een hypotheek die hier staat en niet hierboven als overgenomen is genoemd, staat niet in de termsheet. Blijft hij staan voor de nieuwe lening, kies dan bij het onderpand het recht van hypotheek en vul hem daar in.
             </p>
           )}
         </div>
