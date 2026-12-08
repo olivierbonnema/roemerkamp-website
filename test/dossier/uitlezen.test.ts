@@ -233,6 +233,7 @@ async function main() {
   /* ---------- the window ---------- */
   eq("only an admin sees what was read", [(await lijst("")).status, (await lijst("tok-A")).status, (await lijst("tok-admin", "bestaat-niet")).status], [401, 401, 404])
   const l = await lijst()
+  eq("the window is told where the reading stands", [l.json.status, l.json.fout, typeof l.json.gelezenOp], ["data_ready", null, "number"])
   eq("identity first, then the onderpand, what was not read last", l.json.stukken.map((r: StukRecord) => r.soort ?? "niet").filter((x: string, i: number, a: string[]) => a.indexOf(x) === i), ["passport", "bank_statement", "kadaster_eigendom", "kadaster_hypotheek", "akte_levering", "application_summary", "other", "kadastrale_kaart", "niet"])
   const o = overzicht(l.json.stukken)
   eq("blocks for what holds fields, a line for what was only recognised, a list of what was not read", [o.blokken.map((b) => b.titel), o.herkend.map((h) => h.soort), o.nietGelezen.map((n) => n.naam).sort()], [
@@ -249,6 +250,14 @@ async function main() {
   ok("a document nothing was found in says so", los({ velden: {} }).opmerkingen.some((x) => /geen gegevens/.test(x)) && los({ velden: {} }).rijen.length === 0)
   eq("a record that was not read is no block", stukBlok({ itemId: "x", naam: "x.pdf", grootte: 1, versie: 1, status: "niet_gelezen", reden: "fout", gelezenOp: 1 }), null)
   eq("what was read, as text for the termsheet", stukAlsTekst(record("f5")!), "Soort stuk: Hypotheekinformatie Kadaster\nKadastrale aanduiding: Voorbeeldstad B 1234\nHypotheken:\n  - Voorbeeldbank N.V., € 350.000, 12-03-2019, Hyp3 54321/10\nBeslagen: geen")
+
+  /* ---------- reading everything again, as the button in the window asks ---------- */
+  sdk.calls = []
+  fakeDb.collection("aanvragen").doc("a1").update({ analysisStartedAt: Date.now() - 10 * 60 * 1000 })
+  eq("an aanvraag that was read before can be started again", (await start("tok-admin", { aanvraagId: "a1", opnieuw: true })).status, 200)
+  eq("while it runs the window is told so", (await lijst()).json.status, "analyzing")
+  await runAfter()
+  eq("every document is read again, also what was read before", [sdk.calls.length, aanvraag().analysisStatus, (await lijst()).json.status], [6, "data_ready", "data_ready"])
 
   /* ---------- pressing it again ---------- */
   sdk.calls = []; downloads.length = 0
@@ -312,6 +321,8 @@ async function main() {
   await seed(); sdk.antwoord = () => geenTegoed()
   r = await leesDossierUit("a1")
   ok("no credit left: the run stops at the first answer", !r.ok && sdk.calls.length <= 4, String(sdk.calls.length))
+  const naFout = await lijst()
+  ok("the window gets the reason of a run that failed", naFout.json.status === "error" && /tegoed .* is op/.test(naFout.json.fout))
   ok("the aanvraag says the credit is used up and where to add it", aanvraag().analysisStatus === "error" && /tegoed .* is op/.test(aanvraag().analysisError) && /console\.anthropic\.com/.test(aanvraag().analysisError))
   ok("no document is marked as unreadable for it", records().every((x) => x.reden !== "ai"))
   await seed(); sdk.antwoord = () => geenSleutel()

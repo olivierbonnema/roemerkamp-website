@@ -28,6 +28,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       stukken,
       gelezenOp: typeof data.analysisReadyAt === "number" ? data.analysisReadyAt : null,
       over: typeof data.analysisRest === "number" ? data.analysisRest : 0,
+      // Where the reading stands, so the window can follow a run it started
+      // itself and say why the last one failed.
+      status: typeof data.analysisStatus === "string" ? data.analysisStatus : null,
+      fout: data.analysisStatus === "error" && typeof data.analysisError === "string" ? data.analysisError : null,
     })
   } catch (err) {
     console.error("[admin/stukken] list failed:", err instanceof Error ? err.message : "unknown")
