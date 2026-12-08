@@ -269,6 +269,12 @@ export interface Leesverslag {
   // null: there was nothing to ask the model about.
   ai: { ok: true; model: string } | { ok: false; uitleg: string } | null
   // Per onderpand whose kadastrale omschrijving came from the documents.
-  omschrijvingen: { adres: string; letterlijkUit: string | null }[]
+  // `regel`: cut out of a notarial deed by rule, without the model
+  // (lib/akte-omschrijving.ts); then `zeker` says whether the start and the
+  // end were found the usual way and `aantal` how many registergoederen of the
+  // deed are in it.
+  omschrijvingen: { adres: string; letterlijkUit: string | null; regel?: boolean; zeker?: boolean; aantal?: number }[]
+  // Registergoederen a used deed also describes and no onderpand took.
+  nietGeplaatst?: { tekst: string; uit: string }[]
   kadaster: KadasterFeiten[]
 }

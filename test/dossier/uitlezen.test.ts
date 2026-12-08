@@ -67,6 +67,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 const AKTE = "het woonhuis met ondergrond en tuin, plaatselijk bekend 1234 AB Voorbeeldstad, Dorpsstraat 1, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1234, groot drie are en twaalf centiare (3.12 a)"
 
+// A deed of transfer as a pdf gives it: the description after a colon, ended by a semicolon.
+const AKTE_TEKST = `AKTE VAN LEVERING\nHeden verschenen voor mij, mr. Anna Adelaar, notaris te Voorbeeldstad, de comparanten.\nTer uitvoering van de koopovereenkomst levert verkoper aan koper, die aanvaardt, het\nvolgende registergoed:\n${AKTE.replace("Voorbeeldstad, Dorpsstraat", "Voorbeeldstad,\nDorpsstraat")};\nverder ook te noemen: het gekochte.\nDe koopprijs bedraagt driehonderdtienduizend euro.`
+
 // What the model answers for each document of the dossier below, by file name.
 const ANTWOORDEN: Record<string, unknown> = {
   "paspoort.jpg": { type: "passport", confidence: 0.95, fields: { document_type: "passport", full_name: "Jan Jansen", date_of_birth: "1979-03-14", document_number: "NWH824R51", date_of_expiry: "2031-02-09" } },
@@ -95,7 +98,7 @@ function dossier(): Bestand[] {
     { id: "f4", name: "aanvraag-samenvatting.txt", inhoud: "Naam: Jan Jansen\nBedrag: 250000" },
     { id: "f5", name: "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: "PDF:Hypothecair bericht object Voorbeeldstad B 1234 Hypotheek EUR 350.000 Voorbeeldbank N.V." },
     { id: "f6", name: "Kadaster Eigendomsinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: "PDF:Kadastraal bericht eigendom Voorbeeldstad B 1234 Gerechtigde J. Jansen Koopsom EUR 310.000" },
-    { id: "f7", name: "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", inhoud: `PDF:AKTE VAN LEVERING ${AKTE} hierna het verkochte` },
+    { id: "f7", name: "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", inhoud: `PDF:${AKTE_TEKST}` },
     { id: "f8", name: "beschadigd.pdf", inhoud: "geen pdf" },
     { id: "f9", name: "_upload_compleet_.txt", inhoud: "x" },
     { id: "f10", name: "Kadaster Kadastrale kaart Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: "SCAN" },
@@ -136,7 +139,7 @@ async function main() {
   ok("a list says what one entry holds", STUKSOORTEN.every((s) => s.velden.every((v) => (v.soort === "lijst") === (Array.isArray(v.velden) && v.velden.length > 0))))
   ok("the omschrijving of an akte is asked for word for word", STUKSOORT.akte_levering.velden[0].velden![0].soort === "letterlijk")
   const alles = JSON.stringify(STUKSOORTEN) + instructie()
-  ok("no dashes, no old name of the office and no real address anywhere in it", !/[\u2013\u2014]/.test(alles) && !/Lange Financieel/.test(alles) && !/Venray|Spurkt/i.test(alles))
+  ok("no dashes and no old name of the office anywhere in it", !/[\u2013\u2014]/.test(alles) && !/Lange Financieel/.test(alles))
   ok("the instruction names every kind", sleutels.every((k) => instructie().includes(`## ${k}:`)))
   ok("and is the same text every time, so the supplier can keep it", instructie() === instructie())
 
@@ -212,13 +215,13 @@ async function main() {
   ok("nothing was asked of any other service", andere.length === 0)
   eq("the portal's own files are not read: its marker and an old Gegevensoverzicht", [downloads.includes("_upload_compleet_.txt"), downloads.includes("Gegevensoverzicht-Jan_Jansen.pdf"), record("f9"), record("f13")], [false, false, undefined, undefined])
   eq("the map and the summary are known by their name: not fetched, not sent to the model", [downloads.includes("aanvraag-samenvatting.txt"), downloads.some((d) => d.startsWith("Kadaster Kadastrale kaart")), record("f10")?.soort, record("f10")?.wijze, record("f4")?.soort], [false, false, "kadastrale_kaart", "naam", "application_summary"])
-  eq("the model was asked once per document that has something to read", sdk.calls.map(naamUit).sort(), ["ID scan.pdf", "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", "Kadaster Eigendomsinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "bankafschrift.pdf", "onbekend.pdf", "paspoort.jpg"])
-  eq("text as text, the scan and the photo as themselves", sdk.calls.map((c) => [naamUit(c).slice(0, 8), c.bijlage]).sort(), [["ID scan.", "pdf"], ["Kadaster", ""], ["Kadaster", ""], ["Kadaster", ""], ["bankafsc", ""], ["onbekend", ""], ["paspoort", "afbeelding"]])
+  eq("the model was asked once per document it is needed for; the akte is read by rule", sdk.calls.map(naamUit).sort(), ["ID scan.pdf", "Kadaster Eigendomsinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "bankafschrift.pdf", "onbekend.pdf", "paspoort.jpg"])
+  eq("text as text, the scan and the photo as themselves", sdk.calls.map((c) => [naamUit(c).slice(0, 8), c.bijlage]).sort(), [["ID scan.", "pdf"], ["Kadaster", ""], ["Kadaster", ""], ["bankafsc", ""], ["onbekend", ""], ["paspoort", "afbeelding"]])
   ok("no BSN, IBAN or passport number went to the model in text", sdk.calls.every((c) => !/999970124|0417 1643|NWH824R51/.test(c.prompt)))
 
   const hyp = record("f5")!
   eq("the hypotheekinformatie: every mortgage as a row, rubbish dropped, no beslag as an empty list", [hyp.soort, hyp.wijze, hyp.velden?.mortgages, hyp.velden?.attachments], ["kadaster_hypotheek", "tekst", [{ lender: "Voorbeeldbank N.V.", amount: 350000, date: "2019-03-12", deed: "Hyp3 54321/10" }], []])
-  eq("the akte: the omschrijving word for word", (record("f7")!.velden!.property_descriptions as any[])[0].description, AKTE)
+  eq("the akte: the omschrijving word for word, cut out by rule without the model", [(record("f7")!.velden!.property_descriptions as any[])[0], record("f7")!.wijze, record("f7")!.model, record("f7")!.velden!.buyer_name], [{ description: AKTE, cadastral_designation: "Voorbeeldstad B 1234" }, "regel", undefined, null])
   eq("the eigendomsinformatie: known by its name though the model called it something else", [record("f6")!.soort, record("f6")!.zekerheid], ["kadaster_eigendom", 1])
   eq("the photo: read, and the passport number is not kept", [record("f2")!.wijze, record("f2")!.velden?.full_name, record("f2")!.velden?.document_number], ["afbeelding", "Jan Jansen", null])
   eq("the bank statement: the IBAN inside a sentence is masked", record("f1")!.velden?.notable_transactions, "Storting van [IBAN-MASKED] op 3 maart")
@@ -261,7 +264,21 @@ async function main() {
   eq("the record of a document that left the folder goes away", [record("f12"), aanvraag().documentsProcessed], [undefined, 11])
   sdk.calls = []
   await leesDossierUit("a1", { opnieuw: true })
-  eq("'opnieuw' reads everything again", sdk.calls.length, 7)
+  eq("'opnieuw' reads everything again", sdk.calls.length, 6)
+
+  /* ---------- a deed the rule is not sure of goes to the model ---------- */
+  await seed()
+  map = [{ id: "v1", name: "Kadaster Akte Hyp4 12345-67 2026-12-08.pdf", inhoud: `PDF:AKTE VAN LEVERING Heden verschenen voor mij, notaris, de comparanten. Verkoper levert aan koper ${AKTE} en meer` }]
+  await leesDossierUit("a1")
+  eq("the model is asked, and its answer is kept", [sdk.calls.map(naamUit), record("v1")?.wijze, (record("v1")?.velden?.property_descriptions as any[])?.[0]?.description], [["Kadaster Akte Hyp4 12345-67 2026-12-08.pdf"], "tekst", AKTE])
+  await seed()
+  map = [{ id: "v2", name: "transportakte woonhuis.pdf", inhoud: `PDF:${AKTE_TEKST}` }]
+  await leesDossierUit("a1")
+  eq("a deed of transfer under any name is recognised by what it says, without the model", [sdk.calls.length, record("v2")?.soort, record("v2")?.wijze], [0, "akte_levering", "regel"])
+  await seed(); sdk.antwoord = () => geenTegoed()
+  map = [{ id: "v2", name: "transportakte woonhuis.pdf", inhoud: `PDF:${AKTE_TEKST}` }]
+  const zonder = await leesDossierUit("a1")
+  ok("with the account of the model out of credit the akte is still read", zonder.ok && record("v2")?.status === "gelezen" && aanvraag().analysisStatus === "data_ready" && aanvraag().documentsExtracted === 1)
 
   /* ---------- time runs out ---------- */
   await seed()

@@ -37,7 +37,16 @@ ok("nothing read because nothing could be read: that is a warning", !eersteRegel
 ok("three documents read", /3 gelezen stukken/.test(eersteRegel(vol).tekst) && eersteRegel(vol).goed)
 ok("one document read", /1 gelezen stuk\./.test(eersteRegel({ ...vol, gelezen: ["a.pdf"] }).tekst))
 const kapot: Leesverslag = { ...vol, ai: { ok: false, uitleg: "Het AI-model waarmee het portaal de stukken leest wordt niet meer geleverd." } }
-ok("the model failed: a warning that names the reason and what was used instead", !eersteRegel(kapot).goed && /niet gebruikt\. Het AI-model .* niet meer geleverd\. Het formulier is alleen ingevuld met de gegevens van de aanvraag/.test(eersteRegel(kapot).tekst))
+ok("the model failed: a warning that names the reason and what was used instead", !eersteRegel(kapot).goed && /De AI heeft de stukken niet gelezen\. Het AI-model .* niet meer geleverd\. Het formulier is alleen ingevuld met de gegevens van de aanvraag/.test(eersteRegel(kapot).tekst))
+const metRegel: Leesverslag = { ...kapot, omschrijvingen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: "akte.pdf", regel: true, zeker: true, aantal: 1 }] }
+ok("the model failed but the omschrijving came out of the deed by rule: the first line says so", /De kadastrale omschrijving is zonder AI uit de akte gehaald; de rest is ingevuld met de gegevens van de aanvraag/.test(eersteRegel(metRegel).tekst))
+ok("an omschrijving by rule names the deed and says no AI was used", tekst(metRegel).includes("De kadastrale omschrijving van Dorpsstraat 1, Voorbeeldstad is letterlijk uit akte.pdf gehaald, zonder AI.") && !tekst(metRegel).includes("registergoederen"))
+const tweeGoederen = tekst({ ...vol, omschrijvingen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: "akte.pdf", regel: true, zeker: true, aantal: 2 }] })
+ok("a deed with two registergoederen: both are in it and the adviser is asked to take out what is no onderpand", tweeGoederen.includes("De akte beschrijft 2 registergoederen. Ze staan alle 2 in de omschrijving; haal weg wat geen onderpand is."))
+const onzeker = tekst({ ...vol, omschrijvingen: [{ adres: "Dorpsstraat 1, Voorbeeldstad", letterlijkUit: "akte.pdf", regel: true, zeker: false, aantal: 1 }] })
+ok("an omschrijving the rule is not sure of asks for a check by hand", onzeker.includes("Let op: de kadastrale omschrijving van Dorpsstraat 1, Voorbeeldstad is uit akte.pdf gehaald, maar het is niet zeker dat het begin en het einde kloppen. Leg hem naast de akte.") && !onzeker.includes("zonder AI"))
+const over = html({ ...vol, nietGeplaatst: [{ tekst: "een perceel grond, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1235", uit: "akte.pdf" }] }).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+ok("a registergoed that was placed nowhere is shown in full, so it can be copied", over.includes("In akte.pdf staat nog een registergoed dat bij geen onderpand is gezet:") && over.includes("een perceel grond, kadastraal bekend gemeente Voorbeeldstad, sectie B nummer 1235"))
 
 /* ---------- the banner ---------- */
 const t = tekst(vol)
@@ -60,7 +69,7 @@ ok("an empty report shows one line and nothing else", html(leeg).match(/<p/g)?.l
 /* ---------- something else in the session storage ---------- */
 ok("something that is no report is treated as none", geldigVerslag({ gelezen: "x" }) === null && geldigVerslag(null) === null && geldigVerslag("x") === null && geldigVerslag({ ...vol, kadaster: [{ adres: "x" }] }) === null)
 ok("and the banner does not break on it", tekst({ gelezen: 5, kadaster: "x" }) === eersteRegel(null).tekst && tekst(undefined) === eersteRegel(null).tekst)
-ok("a real report is one", JSON.stringify(geldigVerslag(vol)) === JSON.stringify(vol))
+ok("a real report is one", JSON.stringify(geldigVerslag(vol)) === JSON.stringify({ ...vol, nietGeplaatst: [] }))
 const oud = { ...vol } as Record<string, unknown>; delete oud.scans
 ok("a report from before scans were read has none", JSON.stringify(geldigVerslag(oud)?.scans) === "[]" && tekst(oud).includes("3 gelezen stukken"))
 
