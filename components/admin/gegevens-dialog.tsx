@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import type { StukRecord } from "@/lib/dossier-uitlezen"
 import { DISCLAIMER, overzicht, type StukBlok } from "@/lib/stukken-weergave"
@@ -10,12 +10,24 @@ import { DISCLAIMER, overzicht, type StukBlok } from "@/lib/stukken-weergave"
 // reading works: lib/dossier-uitlezen.ts. This window took the place of the
 // Gegevensoverzicht pdf the old service put in the dossier; the same overview
 // can be downloaded as a pdf from here.
+//
+// "Alles opnieuw lezen" (Olivier, 2026-12-08: an aanvraag whose documents had
+// been read once could not be read again to see whether it works now): starts
+// a run that reads every document again, also what was read before, and the
+// window follows it until it is done. The cheaper run, which only reads what
+// is new or changed, stays under "Checks uitvoeren".
 
 interface Antwoord {
   stukken: StukRecord[]
   gelezenOp: number | null
   over: number
+  status: string | null
+  fout: string | null
 }
+
+// How often the window looks whether a run it follows is done, and for how long.
+const KIJK_MS = 4000
+const KIJK_MAX = 100
 
 const datumTijd = (ms: number) => new Date(ms).toLocaleString("nl-NL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })
 
@@ -45,28 +57,73 @@ function Blok({ blok }: { blok: StukBlok }) {
   )
 }
 
-export function GegevensDialog({ aanvraagId, naam, onClose }: { aanvraagId: string; naam: string; onClose: () => void }) {
+export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvraagId: string; naam: string; onClose: () => void; onGestart?: () => void }) {
   const [data, setData] = useState<Antwoord | null>(null)
   const [fout, setFout] = useState("")
   const [bezig, setBezig] = useState(false)
+  // A run is on its way: started from this window, or found running when it opened.
+  const [leest, setLeest] = useState(false)
+  const weg = useRef(false)
+
+  const haal = useCallback(async (): Promise<Antwoord | null> => {
+    try {
+      const token = await auth.currentUser?.getIdToken()
+      const res = await fetch(`/api/admin/aanvragen/${aanvraagId}/stukken`, { headers: { Authorization: `Bearer ${token}` } })
+      let body: Record<string, unknown> = {}
+      try { body = await res.json() } catch { /* handled below */ }
+      if (weg.current) return null
+      if (res.ok && Array.isArray(body.stukken)) {
+        setData(body as unknown as Antwoord)
+        setFout("")
+        return body as unknown as Antwoord
+      }
+      setFout(typeof body.error === "string" ? body.error : "De gegevens uit de stukken ophalen is niet gelukt.")
+    } catch {
+      if (!weg.current) setFout("De gegevens uit de stukken ophalen is niet gelukt.")
+    }
+    return null
+  }, [aanvraagId])
 
   useEffect(() => {
-    let weg = false
-    ;(async () => {
-      try {
-        const token = await auth.currentUser?.getIdToken()
-        const res = await fetch(`/api/admin/aanvragen/${aanvraagId}/stukken`, { headers: { Authorization: `Bearer ${token}` } })
-        let body: Record<string, unknown> = {}
-        try { body = await res.json() } catch { /* handled below */ }
-        if (weg) return
-        if (res.ok && Array.isArray(body.stukken)) setData(body as unknown as Antwoord)
-        else setFout(typeof body.error === "string" ? body.error : "De gegevens uit de stukken ophalen is niet gelukt.")
-      } catch {
-        if (!weg) setFout("De gegevens uit de stukken ophalen is niet gelukt.")
-      }
-    })()
-    return () => { weg = true }
-  }, [aanvraagId])
+    weg.current = false
+    haal().then((d) => { if (d?.status === "analyzing") setLeest(true) })
+    return () => { weg.current = true }
+  }, [haal])
+
+  // While a run is on its way: look every few seconds, until it is done.
+  useEffect(() => {
+    if (!leest) return
+    let keer = 0
+    const timer = setInterval(async () => {
+      keer++
+      const d = await haal()
+      if ((d && d.status !== "analyzing") || keer >= KIJK_MAX) { clearInterval(timer); if (!weg.current) setLeest(false) }
+    }, KIJK_MS)
+    return () => clearInterval(timer)
+  }, [leest, haal])
+
+  // Read every document again, also what was read before.
+  async function opnieuw() {
+    setFout("")
+    setLeest(true)
+    try {
+      const token = await auth.currentUser?.getIdToken()
+      const res = await fetch("/api/admin/trigger-analysis", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ aanvraagId, opnieuw: true }),
+      })
+      let body: Record<string, unknown> = {}
+      try { body = await res.json() } catch { /* handled below */ }
+      // 409: a run is already on its way; follow that one.
+      if (res.ok || body.code === "bezig") { onGestart?.(); return }
+      setLeest(false)
+      setFout(typeof body.error === "string" ? body.error : "Het opnieuw lezen starten is niet gelukt.")
+    } catch {
+      setLeest(false)
+      setFout("Het opnieuw lezen starten is niet gelukt.")
+    }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
@@ -107,6 +164,15 @@ export function GegevensDialog({ aanvraagId, naam, onClose }: { aanvraagId: stri
         <div className="p-6 space-y-4 overflow-y-auto min-h-0">
           {!data && !fout && <p className="text-sm font-sans text-gray-500">De gegevens worden opgehaald.</p>}
           {fout && <p role="alert" className="text-sm font-sans text-red-600">{fout}</p>}
+          {leest && (
+            <p role="status" data-gegevens-leest className="text-sm font-sans text-amber-700 flex items-center gap-2">
+              <span className="w-3 h-3 border-2 border-amber-600 border-t-transparent rounded-full animate-spin shrink-0" />
+              De stukken worden gelezen. Dat duurt hooguit een paar minuten; dit venster werkt zichzelf bij.
+            </p>
+          )}
+          {data && !leest && data.fout && (
+            <p role="alert" data-gegevens-fout className="text-sm font-sans text-red-600">De laatste keer lezen is niet gelukt. {data.fout}</p>
+          )}
           {data && o && (
             <>
               <p data-gegevens-samenvatting className="text-sm font-sans text-gray-600">
@@ -143,8 +209,13 @@ export function GegevensDialog({ aanvraagId, naam, onClose }: { aanvraagId: stri
         </div>
 
         <div className="px-6 py-4 border-t border-gray-200 bg-white shrink-0 flex justify-end gap-2">
+          {data && (
+            <button type="button" data-gegevens-opnieuw onClick={opnieuw} disabled={leest} title="Leest alle stukken in de dossiermap opnieuw, ook wat al gelezen was" className="mr-auto px-4 py-2 text-sm font-medium font-sans rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50">
+              {leest ? "Bezig met lezen" : "Alles opnieuw lezen"}
+            </button>
+          )}
           {o && o.blokken.length > 0 && (
-            <button type="button" data-gegevens-pdf onClick={download} disabled={bezig} className="px-4 py-2 text-sm font-medium font-sans rounded-lg border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors disabled:opacity-50">
+            <button type="button" data-gegevens-pdf onClick={download} disabled={bezig || leest} className="px-4 py-2 text-sm font-medium font-sans rounded-lg border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors disabled:opacity-50">
               {bezig ? "De pdf wordt gemaakt" : "Download als pdf"}
             </button>
           )}

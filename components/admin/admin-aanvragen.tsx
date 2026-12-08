@@ -1234,7 +1234,13 @@ export function AdminAanvragen() {
       })}
 
       {gegevens && (
-        <GegevensDialog aanvraagId={gegevens.id} naam={gegevens.bedrijfsnaam || gegevens.naam} onClose={() => setGegevens(null)} />
+        <GegevensDialog
+          aanvraagId={gegevens.id}
+          naam={gegevens.bedrijfsnaam || gegevens.naam}
+          onClose={() => setGegevens(null)}
+          // The card shows the run and the list follows it until it is done.
+          onGestart={() => setAanvragen(prev => prev.map(a => a.id === gegevens.id ? { ...a, analysisStatus: "analyzing" } : a))}
+        />
       )}
 
       {kadaster && (
