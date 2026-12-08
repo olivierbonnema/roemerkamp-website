@@ -2,7 +2,7 @@
 
 import React from "react"
 import { Document, Page, Text, View, StyleSheet, Font } from "@react-pdf/renderer"
-import { DISCLAIMER, type Overzicht } from "../stukken-weergave"
+import { DISCLAIMER, type Overzicht, type StukBlok, type StukGroep } from "../stukken-weergave"
 
 // The Gegevensoverzicht as a pdf: what was read from the documents of an
 // aanvraag, per document. Made in the browser, the same way as the pdf of a
@@ -36,6 +36,9 @@ const s = StyleSheet.create({
   label: { width: "40%", color: C.grey, fontSize: 9.5, paddingRight: 8 },
   waarde: { width: "60%", fontSize: 9.5 },
   regel: { fontSize: 9.5, marginBottom: 2 },
+  groep: { marginTop: 4, marginBottom: 8 },
+  groepKop: { fontSize: 13, fontWeight: "bold", color: C.black },
+  groepAdres: { fontSize: 9.5, color: C.grey },
   lijstKop: { fontSize: 10.5, fontWeight: "bold", color: C.navy, marginTop: 8, marginBottom: 4 },
   disclaimer: { fontSize: 8.5, color: C.grey, marginTop: 10 },
   voet: { position: "absolute", bottom: 24, left: 48, right: 48, flexDirection: "row", justifyContent: "space-between", fontSize: 8, color: C.grey },
@@ -43,7 +46,26 @@ const s = StyleSheet.create({
 
 const datum = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : "")
 
-export function GegevensPDF({ naam, overzicht, gelezenOp }: { naam: string; overzicht: Overzicht; gelezenOp: number | null }) {
+function Blok({ b }: { b: StukBlok }) {
+  return (
+    <View style={s.blok} wrap={b.rijen.length > 14}>
+      <Text style={s.kop}>{b.titel}</Text>
+      <Text style={s.bestand}>{b.bestand}{b.zonderAi ? ", letterlijk uit het stuk gehaald zonder AI" : ""}</Text>
+      {b.opmerkingen.map((o) => <Text key={o} style={s.opmerking}>{o}</Text>)}
+      {b.rijen.map((r) => (
+        <View key={r.naam} style={s.rij} wrap={false}>
+          <Text style={s.label}>{r.naam}</Text>
+          <View style={s.waarde}>
+            {r.regels ? r.regels.map((regel, i) => <Text key={i} style={s.regel}>{regel}</Text>) : <Text>{r.waarde}</Text>}
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+// `groepen`: with several onderpanden, the same blocks per onderpand (lib/stukken-weergave.ts perOnderpand).
+export function GegevensPDF({ naam, overzicht, groepen, gelezenOp }: { naam: string; overzicht: Overzicht; groepen?: StukGroep[] | null; gelezenOp: number | null }) {
   return (
     <Document title={`Gegevensoverzicht - ${naam}`}>
       <Page size="A4" style={s.page}>
@@ -53,21 +75,17 @@ export function GegevensPDF({ naam, overzicht, gelezenOp }: { naam: string; over
           <Text style={s.bandNaam}>{naam}{gelezenOp ? `, gelezen op ${datum(gelezenOp)}` : ""}</Text>
         </View>
         <View style={s.body}>
-          {overzicht.blokken.map((b) => (
-            <View key={b.id} style={s.blok} wrap={b.rijen.length > 14}>
-              <Text style={s.kop}>{b.titel}</Text>
-              <Text style={s.bestand}>{b.bestand}{b.zonderAi ? ", letterlijk uit het stuk gehaald zonder AI" : ""}</Text>
-              {b.opmerkingen.map((o) => <Text key={o} style={s.opmerking}>{o}</Text>)}
-              {b.rijen.map((r) => (
-                <View key={r.naam} style={s.rij} wrap={false}>
-                  <Text style={s.label}>{r.naam}</Text>
-                  <View style={s.waarde}>
-                    {r.regels ? r.regels.map((regel, i) => <Text key={i} style={s.regel}>{regel}</Text>) : <Text>{r.waarde}</Text>}
-                  </View>
-                </View>
-              ))}
+          {groepen ? groepen.map((g) => (
+            <View key={g.titel}>
+              <View style={s.groep} wrap={false}>
+                <Text style={s.groepKop}>{g.titel}</Text>
+                {g.adres ? <Text style={s.groepAdres}>{g.adres}</Text> : null}
+              </View>
+              {g.blokken.length === 0
+                ? <Text style={[s.regel, s.blok]}>Over dit onderpand zijn geen gegevens uit de stukken gelezen.</Text>
+                : g.blokken.map((b) => <Blok key={b.id} b={b} />)}
             </View>
-          ))}
+          )) : overzicht.blokken.map((b) => <Blok key={b.id} b={b} />)}
           {overzicht.herkend.length > 0 && (
             <View style={s.blok} wrap={false}>
               <Text style={s.lijstKop}>Herkend, zonder gegevens om te lezen</Text>

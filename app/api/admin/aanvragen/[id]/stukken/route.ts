@@ -3,13 +3,15 @@ import { adminDb } from "@/lib/firebase-admin"
 import { verifyAdmin } from "@/lib/admin-auth"
 import { leesRecord, STUKKEN, type StukRecord } from "@/lib/dossier-uitlezen"
 import { STUKSOORT } from "@/lib/stuksoorten"
+import { onderpandenVan } from "@/lib/kadaster"
 
 // Admin-only: what "Gegevens extraheren" read of the documents of an aanvraag
 // (lib/dossier-uitlezen.ts), for the window "Gegevens uit de stukken".
 //
 // GET  the documents, in the order of the overview: identity first, then the
 //      company, the figures, the onderpand, debts and the rest; documents that
-//      were not read at the end.
+//      were not read at the end. And the addresses of the onderpanden of the
+//      aanvraag, so the window can put the documents under their onderpand.
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await verifyAdmin(req)
@@ -26,6 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       .sort((a, b) => plek(a) - plek(b) || a.naam.localeCompare(b.naam, "nl"))
     return NextResponse.json({
       stukken,
+      onderpanden: onderpandenVan(data).map((o) => [o.adres, [o.postcode, o.plaats].filter(Boolean).join(" ")].filter(Boolean).join(", ")),
       gelezenOp: typeof data.analysisReadyAt === "number" ? data.analysisReadyAt : null,
       over: typeof data.analysisRest === "number" ? data.analysisRest : 0,
       // Where the reading stands, so the window can follow a run it started

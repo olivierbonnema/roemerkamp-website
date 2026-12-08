@@ -236,6 +236,9 @@ async function main() {
   const l = await lijst()
   eq("the window is told where the reading stands", [l.json.status, l.json.fout, typeof l.json.gelezenOp], ["data_ready", null, "number"])
   eq("identity first, then the onderpand, what was not read last", l.json.stukken.map((r: StukRecord) => r.soort ?? "niet").filter((x: string, i: number, a: string[]) => a.indexOf(x) === i), ["passport", "bank_statement", "kadaster_eigendom", "kadaster_hypotheek", "akte_levering", "application_summary", "other", "kadastrale_kaart", "niet"])
+  eq("an aanvraag without an onderpand gives the window no onderpanden", l.json.onderpanden, [])
+  fakeDb.collection("aanvragen").doc("a1").update({ objects: [{ adres: "Dorpsstraat 1", postcode: "1234 AB", plaats: "Voorbeeldstad" }, { adres: "Kerkweg 12", postcode: "", plaats: "Voorbeeldstad" }, { adres: "", postcode: "", plaats: "Nergens" }] })
+  eq("the window is told the addresses of the onderpanden, in the order of the aanvraag", (await lijst()).json.onderpanden, ["Dorpsstraat 1, 1234 AB Voorbeeldstad", "Kerkweg 12, Voorbeeldstad"])
   const o = overzicht(l.json.stukken)
   eq("blocks for what holds fields, a line for what was only recognised, a list of what was not read", [o.blokken.map((b) => b.titel), o.herkend.map((h) => h.soort), o.nietGelezen.map((n) => n.naam).sort()], [
     ["Identiteitsbewijs", "Identiteitsbewijs", "Bankafschrift", "Eigendomsinformatie Kadaster", "Hypotheekinformatie Kadaster", "Akte van levering"],
