@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse, after } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { createHmac } from "crypto"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
@@ -7,6 +7,8 @@ export const maxDuration = 60
 
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
 const PYTHON_BACKEND_URL = process.env.PYTHON_BACKEND_URL || "https://web-production-bcfbf.up.railway.app"
+
+const DIENST_UIT = "De dienst die de stukken uitleest staat uit. Er is niets gelezen."
 
 async function verifyAdmin(req: NextRequest) {
   const auth = req.headers.get("authorization")
@@ -41,7 +43,42 @@ export async function POST(req: NextRequest) {
     .update(`${payload}${timestamp}`)
     .digest("hex")
 
-  await adminDb.collection("aanvragen").doc(aanvraagId).update({ analysisStatus: "analyzing" })
+  const analysisPayload = { folderId, applicationId: aanvraagId, timestamp, signature }
+
+  // The work is done by a separate service (lfa-backend on Railway), which
+  // answers 202 at once and writes the outcome to Firestore later. That service
+  // has been switched off since June 2026. The request used to be sent after
+  // this route had answered, with nobody looking at the reply: the aanvraag was
+  // set to "analyzing" and stayed there for ever. Now the service is asked
+  // first, and when it does not take the job the aanvraag says so.
+  let aangenomen = false
+  try {
+    const res = await fetch(`${PYTHON_BACKEND_URL}/extract-dossier/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(analysisPayload),
+      signal: AbortSignal.timeout(15_000),
+    })
+    aangenomen = res.ok
+    if (!res.ok) console.error("[trigger-analysis] the backend refused the job:", res.status)
+  } catch (err) {
+    console.error("[trigger-analysis] the backend cannot be reached:", err instanceof Error ? err.name : "unknown")
+  }
+
+  if (!aangenomen) {
+    await adminDb.collection("aanvragen").doc(aanvraagId).update({ analysisStatus: "error", analysisError: DIENST_UIT })
+    await logActivity({
+      action: "analysis_triggered",
+      userId: admin.uid,
+      userEmail: admin.email || "",
+      targetId: aanvraagId,
+      targetType: "aanvraag",
+      details: { naam: data.naam || "", uitkomst: "dienst_uit" },
+    })
+    return NextResponse.json({ error: DIENST_UIT, code: "dienst_uit" }, { status: 503 })
+  }
+
+  await adminDb.collection("aanvragen").doc(aanvraagId).update({ analysisStatus: "analyzing", analysisStartedAt: Date.now(), analysisError: null })
 
   await logActivity({
     action: "analysis_triggered",
@@ -50,22 +87,6 @@ export async function POST(req: NextRequest) {
     targetId: aanvraagId,
     targetType: "aanvraag",
     details: { naam: data.naam || "" },
-  })
-
-  const analysisPayload = { folderId, applicationId: aanvraagId, timestamp, signature }
-
-  // Use after() to keep the function alive after responding, ensures the fetch actually sends.
-  // Railway backend writes results to Firestore directly.
-  after(async () => {
-    try {
-      await fetch(`${PYTHON_BACKEND_URL}/extract-dossier/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(analysisPayload),
-      })
-    } catch (err) {
-      console.error("[trigger-analysis] Failed to call Railway backend:", err)
-    }
   })
 
   return NextResponse.json({ ok: true })

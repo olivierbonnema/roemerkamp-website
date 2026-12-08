@@ -5,14 +5,22 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin"
 // personal-drive endpoints silently returned nothing, so the AI pre-fill ran
 // without any dossier documents.
 import { getMsToken, listFolderFiles, downloadFile } from "@/lib/onedrive-direct"
-import Anthropic from "@anthropic-ai/sdk"
+import { AI_UITLEG, vraagAi } from "@/lib/ai"
+import { pdfTekst } from "@/lib/pdf-tekst"
+import {
+  kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, MIN_TEKENS_TEKST,
+  type GelezenObject, type KadasterFeiten, type Leessoort, type Leesverslag, type NietGelezen, type Stuk,
+} from "@/lib/dossier-lezen"
 import { LEGAL_NAME } from "@/lib/company"
 import { buildExtraAflossen } from "@/lib/generators/form-defaults"
 import { applyQuoteToTermsheet } from "@/lib/generators/quote-to-termsheet"
 import type { SavedQuote } from "@/lib/generators/quote-generator"
 
+// Reading a full dossier and asking the model about it takes longer than a
+// short request; the achtergrondcheck has the same room.
+export const maxDuration = 300
+
 const ADMIN_DOMAIN = (process.env.ADMIN_DOMAIN || "").toLowerCase()
-const anthropic = new Anthropic()
 
 async function verifyAdmin(req: NextRequest) {
   const auth = req.headers.get("authorization")
@@ -26,47 +34,30 @@ async function verifyAdmin(req: NextRequest) {
   }
 }
 
-async function extractTextFromPdf(buffer: Buffer): Promise<string> {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const pdfParse = require("pdf-parse") as (buf: Buffer) => Promise<{ text: string }>
-    const result = await pdfParse(buffer)
-    return result.text || ""
-  } catch {
-    return ""
-  }
-}
-
 async function extractTextFromDocx(buffer: Buffer): Promise<string> {
+  const mammoth = await import("mammoth")
+  const result = await mammoth.extractRawText({ buffer })
+  return result.value || ""
+}
+
+// The text of one document, or why there is none. A pdf with (almost) no text
+// is a scan: pictures of pages, which this route does not read.
+async function leesBestand(buffer: Buffer, soort: Leessoort): Promise<{ tekst: string } | { reden: "scan" | "fout" }> {
   try {
-    const mammoth = await import("mammoth")
-    const result = await mammoth.extractRawText({ buffer })
-    return result.value || ""
-  } catch {
-    return ""
+    if (soort === "pdf") {
+      const uit = await pdfTekst(buffer)
+      if (!uit.ok) {
+        console.error("extract-termsheet: a pdf could not be read:", uit.fout)
+        return { reden: "fout" }
+      }
+      return uit.tekst.replace(/\s/g, "").length < MIN_TEKENS_TEKST ? { reden: "scan" } : { tekst: uit.tekst }
+    }
+    const tekst = soort === "docx" ? await extractTextFromDocx(buffer) : buffer.toString("utf-8")
+    return tekst.trim() ? { tekst } : { reden: "scan" }
+  } catch (err) {
+    console.error("extract-termsheet: a document could not be read:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
+    return { reden: "fout" }
   }
-}
-
-async function extractTextFromFile(buffer: Buffer, name: string, mimeType: string): Promise<string> {
-  const lower = name.toLowerCase()
-  if (lower.endsWith(".pdf") || mimeType === "application/pdf") {
-    return extractTextFromPdf(buffer)
-  }
-  if (lower.endsWith(".docx") || mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-    return extractTextFromDocx(buffer)
-  }
-  if (lower.endsWith(".txt") || lower.endsWith(".eml") || mimeType.startsWith("text/") || mimeType === "message/rfc822") {
-    return buffer.toString("utf-8")
-  }
-  return ""
-}
-
-function filterPii(text: string): string {
-  return text
-    .replace(/\b\d{9}\b/g, "[BSN-MASKED]")
-    .replace(/\b[A-Z]{2}\d{2}[\s]?[A-Z]{4}[\s]?\d{4}[\s]?\d{4}[\s]?\d{4}[\s]?\d{2}\b/g, "[IBAN-MASKED]")
-    .replace(/\bNL\d{2}[\s]?[A-Z]{4}[\s]?\d{10}\b/g, "[IBAN-MASKED]")
-    .replace(/\b[A-Z]{2}[A-Z0-9]{5,9}\d\b/g, "[DOCNR-MASKED]")
 }
 
 interface AanvraagData {
@@ -338,9 +329,17 @@ BORROWER DETAILS:
 - kvkNummer: KvK registration number
 
 COLLATERAL OBJECTS (there may be MULTIPLE properties):
-- objects: array of { address (short: "street number, city"), postalCode, kadastraleOmschrijving (full cadastral description if available) }, one entry per property that serves as collateral
-- priorLienholders: array of { name, inschrijving (number), currentOwed (number) } for existing mortgage holders
-- hypotheekRank: "1e", "2e", "3e", or "4e": what rank the new mortgage will be
+- objects: array with one entry per property that serves as collateral. Per entry:
+  - address: short, "street number, city"
+  - postalCode
+  - kadastraleOmschrijving: the description of the property as the notary wrote it in a deed. COPY IT LITERALLY, word for word and in the same order, from the akte van levering (when there is none: from a hypotheekakte or a koopovereenkomst). It starts at the kind of property (for example "het woonhuis met ondergrond en tuin"), runs through "plaatselijk bekend ..." and "kadastraal bekend gemeente ..., sectie ..., nummer ..." and ends after the size ("groot ..."), including the size between brackets when the deed has it. Do not shorten it, do not reorder it, do not correct spelling or old-fashioned wording, do not add anything, and never build it yourself from loose facts such as an address and a parcel number. Leave this field out when no document holds such a description for this property.
+  - kadastraleAanduiding: gemeente, sectie and nummer as the Kadaster writes them (for example "Voorbeeldstad B 1234"), from the Kadaster document or the deed
+  - eigenaren: array with the name of every owner (gerechtigde) according to the document "eigendomsinformatie" of the Kadaster ("Kadastraal bericht eigendom"), with the right and share when stated (for example "J. Jansen (eigendom, 1/2)")
+  - hypotheekinformatieGelezen: true only when the documents hold "hypotheekinformatie" of the Kadaster ("Hypothecair bericht object") for THIS property
+  - bestaandeHypotheken: array of { hypotheekhouder, bedrag (number: the registered amount in euros), datum (as written) } for every mortgage that document names. Empty array when it names none.
+  - beslagen: array of { beslaglegger, bedrag (number, or null when not stated), datum } for every beslag that document names. Empty array when it names none.
+- priorLienholders: array of { name, inschrijving (number), currentOwed (number) }: the lenders that will KEEP a mortgage ranking before the new one
+- hypotheekRank: "1e", "2e", "3e", or "4e": the rank of the NEW mortgage. Only when a document (an offer, an e-mail, internal notes) says so. Never work it out from the mortgages that are registered now: they are often repaid with the new loan.
 
 FINANCIAL TERMS (check email threads carefully for these):
 - rentePct: annual interest rate as a number (e.g., 7.5). Look for percentages mentioned in email discussions, offer letters, or internal notes.
@@ -398,82 +397,86 @@ export async function POST(req: NextRequest) {
 
     const directFields = mapDirectFields(aanvraag, settings, admin.email || undefined)
 
-    let documentText = ""
-    const parsableFileNames: string[] = []
+    // What was read and what was not, for the banner above the form. Nothing
+    // in this route fails without ending up here.
+    const gelezen: Stuk[] = []
+    const nietGelezen: NietGelezen[] = []
+    const dossierNamen: string[] = []
+
+    // Documents the adviser added in the window itself go first.
+    for (const uf of uploadedFiles) {
+      const keuze = kiesBestanden([{ name: uf.name, id: "", mimeType: uf.mimeType || "", size: uf.buffer.length }])
+      if (!keuze.lezen.length) { nietGelezen.push(...keuze.nietGelezen); continue }
+      const uit = await leesBestand(uf.buffer, keuze.lezen[0].soort)
+      if ("tekst" in uit) gelezen.push({ naam: `${uf.name} (toegevoegd)`, tekst: uit.tekst })
+      else nietGelezen.push({ naam: uf.name, reden: uit.reden })
+    }
 
     if (aanvraag.driveFolderId) {
       try {
         const msToken = await getMsToken()
-        const files = await listFolderFiles(msToken, aanvraag.driveFolderId as string)
-
-        const parsableFiles = files.filter((f) => {
-          const lower = f.name.toLowerCase()
-          return (lower.endsWith(".pdf") || lower.endsWith(".docx") || lower.endsWith(".txt") || lower.endsWith(".eml"))
-            && f.size < 10_000_000
-            && !lower.startsWith("_")
-        })
-
-        const textParts: string[] = []
-        for (const file of parsableFiles.slice(0, 15)) {
-          try {
-            const buffer = await downloadFile(msToken, file.id)
-            const text = await extractTextFromFile(buffer, file.name, file.mimeType)
-            if (text.trim()) {
-              textParts.push(`--- ${file.name} ---\n${text.slice(0, 8000)}`)
-              parsableFileNames.push(file.name)
+        const keuze = kiesBestanden(await listFolderFiles(msToken, aanvraag.driveFolderId as string))
+        nietGelezen.push(...keuze.nietGelezen)
+        // A few at a time: a full dossier is thirty downloads.
+        for (let i = 0; i < keuze.lezen.length; i += 4) {
+          const groep = keuze.lezen.slice(i, i + 4)
+          const uitkomsten = await Promise.all(groep.map(async (file) => {
+            try {
+              return await leesBestand(await downloadFile(msToken, file.id), file.soort)
+            } catch (err) {
+              console.error("extract-termsheet: a document could not be fetched:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
+              return { reden: "fout" as const }
             }
-          } catch {
-            // skip files that fail
-          }
+          }))
+          groep.forEach((file, j) => {
+            const uit = uitkomsten[j]
+            if ("tekst" in uit) { gelezen.push({ naam: file.name, tekst: uit.tekst }); dossierNamen.push(file.name) }
+            else nietGelezen.push({ naam: file.name, reden: uit.reden })
+          })
         }
-        documentText = textParts.join("\n\n")
       } catch (err) {
         // Continue with the directly-supplied fields, but make the failure
         // visible: silently swallowing it is how the wrong-drive bug stayed
         // hidden — the pre-fill just quietly ran without any dossier documents.
         console.error("extract-termsheet: reading the dossier folder failed:", err)
+        nietGelezen.push({ naam: "de dossiermap", reden: "fout" })
       }
     }
 
-    for (const uf of uploadedFiles) {
-      try {
-        const text = await extractTextFromFile(uf.buffer, uf.name, uf.mimeType)
-        if (text.trim()) {
-          documentText += `\n\n--- ${uf.name} (uploaded) ---\n${text.slice(0, 8000)}`
-        }
-      } catch {
-        // skip files that fail
-      }
-    }
-
+    // What goes to the model is masked first, and `stukken` is exactly what the
+    // model sees of each document: the check of a kadastrale omschrijving below
+    // compares against that.
+    const samen = stelSamen(gelezen.map((s) => ({ naam: s.naam, tekst: maskeer(s.tekst) })))
+    for (const naam of samen.geenRuimte) nietGelezen.push({ naam, reden: "geen_ruimte" })
+    let documentText = samen.tekst
     if (extraText) {
-      documentText += `\n\n--- Extra context (email/notes) ---\n${extraText.slice(0, 10000)}`
+      documentText += `\n\n--- Extra context (email/notes) ---\n${maskeer(extraText.slice(0, 10000))}`
     }
 
     let aiExtracted: Record<string, unknown> = {}
+    let ai: Leesverslag["ai"] = null
 
     if (documentText.trim().length > 50) {
-      try {
-        const filteredDocumentText = filterPii(documentText)
-        const objectsSummary = (directFields.objects as Record<string, unknown>[])
-          .map((o, i) => `  Object ${i + 1}: ${o.address || "unknown"}`)
-          .join("\n")
-        const message = await anthropic.messages.create({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 2048,
-          messages: [{
-            role: "user",
-            content: `${EXTRACTION_PROMPT}\n\nAlready known about the application:\n- Borrower 1: ${aanvraag.naam || "unknown"}\n- Co-applicant: ${aanvraag.medeNaam || "none"}\n- Type: ${aanvraag.aanvragerType || "unknown"}\n- Company: ${aanvraag.bedrijfsnaam || "n/a"}\n- Purpose: ${aanvraag.leningDoel || "unknown"}\n- Loan amount: ${aanvraag.leningBedrag || "unknown"}\n- Duration: ${aanvraag.looptijd || "unknown"} months\n- Objects (from application form):\n${objectsSummary}\n\nIMPORTANT: There may be MULTIPLE collateral properties. Check the application data and documents carefully for all properties.\nIMPORTANT: Check email threads for interest rate, closing costs (afsluitkosten), and startup costs (opstartkosten).\n\nDocument text:\n${filteredDocumentText.slice(0, 30000)}`,
-          }],
-        })
-
-        const textBlock = message.content.find((b) => b.type === "text")
-        if (textBlock && textBlock.type === "text") {
-          const jsonStr = textBlock.text.replace(/```json?\n?/g, "").replace(/```/g, "").trim()
-          aiExtracted = JSON.parse(jsonStr)
+      const objectsSummary = (directFields.objects as Record<string, unknown>[])
+        .map((o, i) => `  Object ${i + 1}: ${o.address || "unknown"}`)
+        .join("\n")
+      const antwoord = await vraagAi({
+        prompt: `${EXTRACTION_PROMPT}\n\nAlready known about the application:\n- Borrower 1: ${aanvraag.naam || "unknown"}\n- Co-applicant: ${aanvraag.medeNaam || "none"}\n- Type: ${aanvraag.aanvragerType || "unknown"}\n- Company: ${aanvraag.bedrijfsnaam || "n/a"}\n- Purpose: ${aanvraag.leningDoel || "unknown"}\n- Loan amount: ${aanvraag.leningBedrag || "unknown"}\n- Duration: ${aanvraag.looptijd || "unknown"} months\n- Objects (from application form):\n${objectsSummary}\n\nIMPORTANT: There may be MULTIPLE collateral properties. Check the application data and documents carefully for all properties. Use for each object the address of the application form when it is the same property.\nIMPORTANT: Check email threads for interest rate, closing costs (afsluitkosten), and startup costs (opstartkosten).\n\nDocument text:\n${documentText}`,
+        maxTokens: 6000,
+        timeoutMs: 180_000,
+      })
+      if (!antwoord.ok) {
+        console.error("extract-termsheet: the model did not answer:", antwoord.reden, antwoord.melding)
+        ai = { ok: false, uitleg: AI_UITLEG[antwoord.reden] }
+      } else {
+        const json = leesJson(antwoord.tekst)
+        if (json) {
+          aiExtracted = json
+          ai = { ok: true, model: antwoord.model }
+        } else {
+          console.error("extract-termsheet: the answer of the model was no JSON", antwoord.afgekapt ? "(cut off)" : "")
+          ai = { ok: false, uitleg: antwoord.afgekapt ? "Het antwoord van de AI was te lang en is afgekapt." : "Het antwoord van de AI was niet leesbaar." }
         }
-      } catch {
-        // AI extraction failed - continue with direct fields only
       }
     }
 
@@ -515,29 +518,44 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Merge AI objects (may contain more properties than direct mapping found)
+    // Merge AI objects (may contain more properties than direct mapping found).
+    // Each one goes to the onderpand with the same street and house number, not
+    // to the one at the same position: see koppelObjecten.
     const objects = result.objects as Record<string, unknown>[]
-    if (Array.isArray(aiExtracted.objects) && aiExtracted.objects.length > 0) {
-      const aiObjects = aiExtracted.objects as { address?: string; postalCode?: string; kadastraleOmschrijving?: string }[]
-      for (let i = 0; i < aiObjects.length; i++) {
-        if (i < objects.length) {
-          if (aiObjects[i].kadastraleOmschrijving) objects[i].description = aiObjects[i].kadastraleOmschrijving
-          if (aiObjects[i].address) objects[i].address = aiObjects[i].address
-          if (aiObjects[i].postalCode && !objects[i].postalCode) objects[i].postalCode = aiObjects[i].postalCode
-        } else {
-          objects.push({
-            description: aiObjects[i].kadastraleOmschrijving || "",
-            address: aiObjects[i].address || "",
-            postalCode: aiObjects[i].postalCode || "",
-            hypotheekRank: "1e",
-            priorLienholders: [],
-          })
-        }
+    const omschrijvingen: Leesverslag["omschrijvingen"] = []
+    const kadaster: KadasterFeiten[] = []
+    const aiObjects = (Array.isArray(aiExtracted.objects) ? aiExtracted.objects : [])
+      .map(leesObject)
+      .filter((o): o is GelezenObject => o !== null && !!(o.address || o.kadastraleOmschrijving || o.feiten))
+    const plek = koppelObjecten(objects.map((o) => String(o.address || "")), aiObjects.map((o) => o.address))
+    aiObjects.forEach((ao, i) => {
+      let doel: Record<string, unknown>
+      const p = plek[i]
+      if (p !== null) {
+        doel = objects[p]
+        if (ao.kadastraleOmschrijving) doel.description = ao.kadastraleOmschrijving
+        if (ao.address) doel.address = ao.address
+        if (ao.postalCode && !doel.postalCode) doel.postalCode = ao.postalCode
+      } else {
+        doel = { description: ao.kadastraleOmschrijving, address: ao.address, postalCode: ao.postalCode, hypotheekRank: "1e", priorLienholders: [] }
+        objects.push(doel)
       }
-    }
-    if (aiExtracted.hypotheekRank && objects[0]) objects[0].hypotheekRank = aiExtracted.hypotheekRank
-    if (Array.isArray(aiExtracted.priorLienholders) && aiExtracted.priorLienholders.length > 0 && objects[0]) {
-      objects[0].priorLienholders = aiExtracted.priorLienholders
+      const adres = String(doel.address || ao.address || `onderpand ${objects.indexOf(doel) + 1}`)
+      // The model is told to copy the omschrijving from the deed. A copy is
+      // found back in a document word for word; when it is not, the adviser is told.
+      if (ao.kadastraleOmschrijving) omschrijvingen.push({ adres, letterlijkUit: letterlijkIn(ao.kadastraleOmschrijving, samen.stukken) })
+      if (ao.feiten) kadaster.push({ ...ao.feiten, adres })
+    })
+    // The rank of the new mortgage only when a document names it, and the
+    // lenders that stay before it only together with that rank: the mortgages
+    // the Kadaster has now are often repaid with the new loan. Those are shown
+    // to the adviser as facts (kadaster, above) and not put in the termsheet.
+    const rang = typeof aiExtracted.hypotheekRank === "string" && ["1e", "2e", "3e", "4e"].includes(aiExtracted.hypotheekRank) ? aiExtracted.hypotheekRank : ""
+    if (rang && objects[0]) {
+      objects[0].hypotheekRank = rang
+      if (rang !== "1e" && Array.isArray(aiExtracted.priorLienholders) && aiExtracted.priorLienholders.length > 0) {
+        objects[0].priorLienholders = aiExtracted.priorLienholders
+      }
     }
 
     // Doel financiering from AI overrides fallback
@@ -567,7 +585,7 @@ export async function POST(req: NextRequest) {
 
     // Build voorafgaande condities from document inventory
     const allFileNames = [
-      ...parsableFileNames,
+      ...dossierNamen,
       ...uploadedFiles.map(f => f.name),
     ]
     const receivedDocs = Array.isArray(aiExtracted.receivedDocuments) ? aiExtracted.receivedDocuments as string[] : []
@@ -601,11 +619,19 @@ export async function POST(req: NextRequest) {
       termsheetData,
       source: {
         directFields: Object.keys(directFields).length,
-        documentsProcessed: documentText ? documentText.split("---").length - 1 : 0,
+        documentsProcessed: samen.stukken.length,
         aiFieldsExtracted: Object.keys(aiExtracted).length,
         filesUploaded: uploadedFiles.length,
         oneDriveFiles: allFileNames.length - uploadedFiles.length,
         fromQuote: overlay ? overlay.source : null,
+        lezen: {
+          gelezen: samen.stukken.map((st) => st.naam),
+          ingekort: samen.ingekort,
+          nietGelezen,
+          ai,
+          omschrijvingen,
+          kadaster,
+        } satisfies Leesverslag,
       },
     })
   } catch (err) {
