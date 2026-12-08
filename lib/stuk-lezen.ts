@@ -13,7 +13,8 @@ import { OVERIG, STUKSOORT, STUKSOORTEN, type Stuksoort, type Veld, type Veldwaa
 
 // Raise this when the kinds or their fields change in a way that makes what
 // was read before stale: every document is then read again.
-export const STUK_VERSIE = 1
+// 2 (2026-12-08): a mortgage also says which right it rests on and which other objects are under it.
+export const STUK_VERSIE = 2
 
 export const MAX_TEKENS_STUK = 80_000
 // What the supplier takes as a document it looks at itself.

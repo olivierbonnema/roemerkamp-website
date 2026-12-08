@@ -23,6 +23,7 @@ import { AI_ONBEREIKBAAR } from "@/lib/ai"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import { afbeeldingType, kiesBestanden, MIN_TEKENS_TEKST, NIET_GELEZEN_TEKST, type DossierBestand, type Leessoort, type NietGelezenReden } from "@/lib/dossier-lezen"
 import { akteOmschrijvingen, isAkteVanLevering } from "@/lib/akte-omschrijving"
+import { isHypotheekinformatie, leesHypotheekinformatie } from "@/lib/kadaster-hypotheek"
 import { gevuld, leesStuk, schoonVelden, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
 import { STUKSOORT, toonLijst, toonWaarde, type Veldwaarde } from "@/lib/stuksoorten"
 
@@ -51,6 +52,8 @@ export interface StukRecord {
   velden?: Record<string, Veldwaarde>
   wijze?: Leeswijze
   ingekort?: boolean
+  // Read by rule, and this is what the rule was not sure of.
+  letOp?: string[]
   model?: string
   // niet_gelezen
   reden?: NietGelezenReden
@@ -133,6 +136,22 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
     if (items.length > 0 && items.every((x) => x.zeker)) {
       const velden = schoonVelden(STUKSOORT.akte_levering, { property_descriptions: items.map((x) => ({ description: x.tekst, cadastral_designation: x.aanduiding })) })
       return { record: { ...basis, status: "gelezen", soort: "akte_levering", zekerheid: 1, velden, wijze: "regel", gelezenOp: nu() } }
+    }
+  }
+  // Hypotheekinformatie of the Kadaster has a fixed shape and is read by rule
+  // as well (lib/kadaster-hypotheek.ts). What the rule is not sure of, a
+  // beslag for one, is kept with the record for the screen to say.
+  if ("tekst" in bron.bron && (bekend === "kadaster_hypotheek" || isHypotheekinformatie(bron.bron.tekst))) {
+    const info = leesHypotheekinformatie(bron.bron.tekst)
+    if (info) {
+      const velden = schoonVelden(STUKSOORT.kadaster_hypotheek, {
+        cadastral_designation: info.aanduiding,
+        property_address: [info.locatie, info.plaats].filter(Boolean).join(", "),
+        mortgages: info.hypotheken.map((h) => ({ lender: h.hypotheekhouder, amount: h.bedrag || null, date: h.datum, deed: h.stuk, right: h.recht, also_on: h.ookOp.join(", ") })),
+        attachments: info.beslagen.map((b) => ({ claimant: b.beslaglegger, amount: b.bedrag || null, date: b.datum, deed: b.stuk })),
+        reference_date: info.geleverdOp,
+      })
+      return { record: { ...basis, status: "gelezen", soort: "kadaster_hypotheek", zekerheid: 1, velden, wijze: "regel", ...(info.zeker ? {} : { letOp: info.waarom }), gelezenOp: nu() } }
     }
   }
   const uit = await (lezer.lees ?? leesStuk)(bron.bron)

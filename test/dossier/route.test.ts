@@ -26,6 +26,7 @@ import { fakeDb } from "../concepten/harness/fake-firestore"
 import { activity } from "../concepten/harness/stubs/activity-log"
 import { fakeDrive } from "../concepten/harness/fake-graph"
 import { sdk, fout, geenTegoed, tekst, type Call } from "./stubs/anthropic"
+import { overzicht } from "./stubs/overzicht"
 import { AI_MODELLEN, vraagAi } from "../../lib/ai"
 import { POST as extract } from "../../app/api/admin/extract-termsheet/route"
 import { GET as lijst } from "../../app/api/admin/aanvragen/route"
@@ -380,6 +381,36 @@ async function main() {
   sdk.antwoord = pre(() => tekst(JSON.stringify({ objects: [{ address: "Dorpsstraat 1, 1234 AB Voorbeeldstad", kadastraleOmschrijving: AKTE }] })))
   r = await vraagExtract()
   eq("unless the model gave a copy that is found back word for word: then that one stands", [r.json.termsheetData.objects[0].description, r.json.source.lezen.omschrijvingen[0]], [AKTE, { adres: "Dorpsstraat 1, 1234 AB Voorbeeldstad", letterlijkUit: "akte.pdf" }])
+
+  /* ---------- hypotheekinformatie of the Kadaster by rule: the inschrijving goes into the termsheet ---------- */
+  const OV1 = overzicht({ aanduiding: "Voorbeeldstad B 1234", locatie: "Dorpsstraat 1", plaats: "1234 AB Voorbeeldstad", hypotheken: [
+    { stuk: "Hyp3 79001/179", dag: "14-10-2020", bedrag: "\u20ac 100.000", houder: "Tweede Holding B.V." },
+    { stuk: "Hyp3 61001/116", dag: "31-12-2010", bedrag: "\u20ac 750.000", houder: "Voorbeeldbank N.V.", ookOp: "Voorbeelddorp L 51" },
+  ] })
+  const OV2 = overzicht({ aanduiding: "Voorbeeldstad C 987", locatie: "Kerkweg 12", plaats: "1234 CD Voorbeeldstad", hypotheken: [{ stuk: "Hyp3 70001/1", dag: "01-02-2016", bedrag: "\u20ac 300.000", houder: "Derde Bank N.V." }] })
+  await seed()
+  map = [{ id: "o2", name: "Kadaster Hypotheekinformatie Voorbeeldstad C 987 2026-12-08.pdf", inhoud: `PDF:${OV2}` }, { id: "o1", name: "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: `PDF:${OV1}` }]
+  sdk.antwoord = pre(() => geenTegoed())
+  r = await vraagExtract()
+  eq("with no credit for the model: each onderpand gets the mortgages of its own overview, oldest first, and the rank that is left", r.json.termsheetData.objects.map((o: any) => [o.address, o.hypotheekRank, o.priorLienholders]), [
+    ["Dorpsstraat 1, 1234 AB Voorbeeldstad", "3e", [{ name: "Voorbeeldbank N.V.", inschrijving: 750000, currentOwed: 0 }, { name: "Tweede Holding B.V.", inschrijving: 100000, currentOwed: 0 }]],
+    ["Kerkweg 12, 1234 CD Voorbeeldstad", "2e", [{ name: "Derde Bank N.V.", inschrijving: 300000, currentOwed: 0 }]],
+  ])
+  eq("the report says what was taken over", r.json.source.lezen.overgenomen, [{ adres: "Kerkweg 12, 1234 CD Voorbeeldstad", rang: "2e", aantal: 1, meer: false }, { adres: "Dorpsstraat 1, 1234 AB Voorbeeldstad", rang: "3e", aantal: 2, meer: false }])
+  const feit = r.json.source.lezen.kadaster.find((k: any) => k.adres.startsWith("Dorpsstraat 1"))
+  eq("and the facts with the overview they came from: stuk, other objects, no beslag", [feit.bron, feit.aanduiding, feit.hypotheken[1], feit.geenBeslagen, feit.letOp], ["Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", "Voorbeeldstad B 1234", { hypotheekhouder: "Voorbeeldbank N.V.", bedrag: 750000, datum: "2010-12-31", stuk: "Hyp3 61001/116", ookOp: ["Voorbeelddorp L 51"] }, true, undefined])
+  sdk.antwoord = pre(() => tekst(JSON.stringify(ANTWOORD)))
+  r = await vraagExtract()
+  const beide = r.json.source.lezen.kadaster.find((k: any) => k.adres.startsWith("Dorpsstraat 1"))
+  eq("when the model answers too: its owner stays, the mortgages are the ones the rule read", [beide.eigenaren, beide.hypotheken.map((h: any) => h.hypotheekhouder), r.json.source.lezen.kadaster.filter((k: any) => k.adres.startsWith("Dorpsstraat 1")).length], [["J. Jansen (eigendom, 1/1)"], ["Tweede Holding B.V.", "Voorbeeldbank N.V."], 1])
+  map = [{ id: "o3", name: "Kadaster Hypotheekinformatie Elders A 1 2026-12-08.pdf", inhoud: `PDF:${overzicht({ aanduiding: "Elders A 1", locatie: "Molenpad 9", plaats: "9999 ZZ Elders", hypotheken: [{ stuk: "Hyp3 1/1", dag: "01-01-2020", bedrag: "\u20ac 50.000", houder: "Vierde Bank" }] })}` }]
+  sdk.antwoord = pre(() => geenTegoed())
+  r = await vraagExtract()
+  eq("an overview of an object that is no onderpand of this aanvraag is shown and put nowhere", [r.json.termsheetData.objects.map((o: any) => o.hypotheekRank), r.json.source.lezen.kadaster.map((k: any) => k.adres), r.json.source.lezen.overgenomen], [["1e", "1e"], ["Molenpad 9, 9999 ZZ Elders"], []])
+  await seed({ objects: [{ objectAdres: "Dorpsstr. 1", objectPostcode: "1234 AB", objectPlaats: "Voorbeeldstad" }] })
+  map = [{ id: "o1", name: "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: `PDF:${OV1.replace("De bewaarder", "BESLAG\nAfkomstig uit stuk Hyp3 80001/5\nIngeschreven op 02-02-2024 om 09:00\nBeslaglegger Ontvanger Voorbeeldstad\nDe bewaarder")}` }]
+  r = await vraagExtract()
+  eq("one onderpand and one overview belong together though the address is written another way; a beslag is passed on with the warning", [r.json.termsheetData.objects[0].hypotheekRank, r.json.source.lezen.kadaster[0].beslagen.length, r.json.source.lezen.kadaster[0].letOp], ["3e", 1, ["er staat een beslag in"]])
 
   await seed()
   map = [{ id: "s1", name: "scan.pdf", inhoud: "SCAN" }, { id: "t1", name: "tekst.pdf", inhoud: "PDF:Een document met genoeg tekst om te lezen, zonder bijzonderheden." }]

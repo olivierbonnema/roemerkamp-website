@@ -11,6 +11,9 @@ import { NIET_GELEZEN_TEKST, type Leesverslag } from "@/lib/dossier-lezen"
 // the onderpand.
 
 const euro = (n: number) => `€ ${Math.round(n).toLocaleString("nl-NL")}`
+// A day as the Kadaster writes it: 2019-03-12 becomes 12-03-2019.
+const dag = (s: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim()); return m ? `${m[3]}-${m[2]}-${m[1]}` : s }
+const opsomming = (delen: string[]) => (delen.length <= 1 ? delen.join("") : `${delen.slice(0, -1).join(", ")} en ${delen[delen.length - 1]}`)
 
 // The report travels through the session storage of the browser; anything that
 // does not have the shape of a report is treated as no report.
@@ -96,21 +99,27 @@ export function PrefillVerslag({ lezen: ruw }: { lezen: unknown }) {
       {lezen && lezen.kadaster.length > 0 && (
         <div data-kadaster-feiten className="text-sm font-sans text-emerald-900 space-y-1 pt-1">
           <p className="font-semibold">Volgens de stukken van het Kadaster</p>
+          {lezen.kadaster.filter((k) => k.letOp?.length).map((k, i) => (
+            <p key={`w${i}`} data-kadaster-let-op className="text-amber-700">
+              Let op, {k.bron}: {opsomming(k.letOp ?? [])}. Lees het stuk zelf.
+            </p>
+          ))}
           {lezen.kadaster.map((k, i) => (
             <ul key={`k${i}`} className="list-disc pl-5 space-y-0.5">
               <li>
-                {k.adres}{k.aanduiding ? `, kadastraal ${k.aanduiding}` : ""}
+                {k.adres}{k.aanduiding ? `, kadastraal ${k.aanduiding}` : ""}{k.bron ? ` (uit ${k.bron}, zonder AI)` : ""}
               </li>
               {k.eigenaren.length > 0 && <li>Eigenaar: {k.eigenaren.join("; ")}</li>}
               {k.hypotheken.map((h, j) => (
                 <li key={`h${j}`}>
-                  Ingeschreven hypotheek: {h.hypotheekhouder || "onbekende hypotheekhouder"}{h.bedrag ? `, ${euro(h.bedrag)}` : ""}{h.datum ? `, ${h.datum}` : ""}
+                  Ingeschreven hypotheek: {h.hypotheekhouder || "onbekende hypotheekhouder"}{h.bedrag ? `, ${euro(h.bedrag)}` : ""}{h.datum ? `, ${dag(h.datum)}` : ""}{h.stuk ? `, ${h.stuk}` : ""}
+                  {h.ookOp?.length ? `. Ook gevestigd op ${opsomming(h.ookOp)}` : ""}
                 </li>
               ))}
               {k.geenHypotheken && <li>Geen hypotheken ingeschreven</li>}
               {k.beslagen.map((b, j) => (
                 <li key={`b${j}`} className="text-amber-700">
-                  Beslag: {b.beslaglegger || "onbekende beslaglegger"}{b.bedrag ? `, ${euro(b.bedrag)}` : ""}{b.datum ? `, ${b.datum}` : ""}
+                  Beslag: {b.beslaglegger || "onbekende beslaglegger"}{b.bedrag ? `, ${euro(b.bedrag)}` : ""}{b.datum ? `, ${dag(b.datum)}` : ""}
                 </li>
               ))}
               {k.geenBeslagen && <li>Geen beslagen ingeschreven</li>}

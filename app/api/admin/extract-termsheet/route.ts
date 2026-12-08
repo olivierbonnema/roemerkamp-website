@@ -11,7 +11,8 @@ import {
   kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, voorgaandeHypotheken, MIN_TEKENS_TEKST,
   type GelezenObject, type KadasterFeiten, type Leessoort, type Leesverslag, type NietGelezen, type NietGelezenReden, type Stuk,
 } from "@/lib/dossier-lezen"
-import { akteOmschrijvingen, isAkteVanLevering, isNotarieleAkte, plaatsOmschrijvingen, type AkteBron } from "@/lib/akte-omschrijving"
+import { akteOmschrijvingen, hoortBij, isAkteVanLevering, isNotarieleAkte, plaatsOmschrijvingen, type AkteBron } from "@/lib/akte-omschrijving"
+import { leesHypotheekinformatie, type Hypotheekinformatie } from "@/lib/kadaster-hypotheek"
 import { metLidwoord } from "@/lib/lidwoord"
 import { leesBestandUit, leesRecord, nogGeldig, recordId, stukAlsTekst, STUKKEN } from "@/lib/dossier-uitlezen"
 import { LEGAL_NAME } from "@/lib/company"
@@ -611,6 +612,33 @@ export async function POST(req: NextRequest) {
       const melding = { adres, letterlijkUit: g.uit, regel: true, zeker: g.zeker, aantal: g.aantal }
       if (al === -1) omschrijvingen.push(melding)
       else omschrijvingen[al] = melding
+    })
+
+    // Hypotheekinformatie of the Kadaster, read by rule and without the model
+    // (lib/kadaster-hypotheek.ts): the mortgages and beslagen on an onderpand.
+    // The overview belongs to the onderpand whose street and house number it
+    // names; with one onderpand and one overview they belong together. What
+    // the rule read goes over what the model said about the same onderpand.
+    const overzichten = gelezen
+      .filter((g) => !scans.includes(g.naam))
+      .map((g) => ({ naam: g.naam, info: leesHypotheekinformatie(g.tekst) }))
+      .filter((x): x is { naam: string; info: Hypotheekinformatie } => x.info !== null)
+    overzichten.forEach(({ naam, info }) => {
+      let i = objects.findIndex((o) => hoortBij(info.locatie, String(o.address || "")))
+      if (i === -1 && objects.length === 1 && overzichten.length === 1) i = 0
+      const adres = i === -1 ? [info.locatie, info.plaats].filter(Boolean).join(", ") || info.aanduiding : String(objects[i].address || `onderpand ${i + 1}`)
+      const uitRegel = {
+        aanduiding: info.aanduiding,
+        hypotheken: info.hypotheken.map((h) => ({ hypotheekhouder: h.hypotheekhouder, bedrag: h.bedrag, datum: h.datum, stuk: h.stuk, ookOp: h.ookOp })),
+        beslagen: info.beslagen.map((b) => ({ beslaglegger: b.beslaglegger, bedrag: b.bedrag, datum: b.datum })),
+        geenHypotheken: info.hypotheken.length === 0 && info.zeker,
+        geenBeslagen: info.beslagen.length === 0 && info.zeker,
+        bron: naam,
+        ...(info.zeker ? {} : { letOp: info.waarom }),
+      }
+      const al = kadaster.find((k) => k.adres === adres)
+      if (al) Object.assign(al, uitRegel)
+      else kadaster.push({ adres, eigenaren: [], ...uitRegel })
     })
 
     // A description that starts without an article gets one ("het

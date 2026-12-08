@@ -179,7 +179,8 @@ const tekst = (v: unknown) => (typeof v === "string" ? v.trim() : "")
 const getal = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0)
 const lijst = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
-export interface KadasterHypotheek { hypotheekhouder: string; bedrag: number; datum: string }
+// `stuk` and `ookOp` only when the overview was read by rule (lib/kadaster-hypotheek.ts).
+export interface KadasterHypotheek { hypotheekhouder: string; bedrag: number; datum: string; stuk?: string; ookOp?: string[] }
 export interface KadasterBeslag { beslaglegger: string; bedrag: number; datum: string }
 
 /** What the documents of the Kadaster say about one onderpand, for the adviser to see. */
@@ -192,6 +193,10 @@ export interface KadasterFeiten {
   // true when the hypotheekinformatie was read and names no mortgage / no beslag.
   geenHypotheken: boolean
   geenBeslagen: boolean
+  // The overview these mortgages and beslagen were read from by rule, without
+  // the model, and what in it the rule was not sure of.
+  bron?: string
+  letOp?: string[]
 }
 
 export interface GelezenObject {

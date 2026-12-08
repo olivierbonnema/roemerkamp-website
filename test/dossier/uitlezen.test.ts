@@ -25,6 +25,7 @@ import { fakeDrive } from "../concepten/harness/fake-graph"
 import { activity } from "../concepten/harness/stubs/activity-log"
 import { runAfter } from "../concepten/harness/stubs/next-server"
 import { sdk, fout, geenSleutel, geenTegoed, tekst, type Call } from "./stubs/anthropic"
+import { overzicht as kadasterOverzicht } from "./stubs/overzicht"
 import { STUKSOORTEN, STUKSOORT, toonLijst, toonWaarde } from "../../lib/stuksoorten"
 import { instructie, leesStuk, schoonVelden, soortUitNaam, gevuld, MAX_TEKENS_STUK, STUK_VERSIE } from "../../lib/stuk-lezen"
 import { leesDossierUit, stukAlsTekst, type StukRecord } from "../../lib/dossier-uitlezen"
@@ -220,7 +221,7 @@ async function main() {
   ok("no BSN, IBAN or passport number went to the model in text", sdk.calls.every((c) => !/999970124|0417 1643|NWH824R51/.test(c.prompt)))
 
   const hyp = record("f5")!
-  eq("the hypotheekinformatie: every mortgage as a row, rubbish dropped, no beslag as an empty list", [hyp.soort, hyp.wijze, hyp.velden?.mortgages, hyp.velden?.attachments], ["kadaster_hypotheek", "tekst", [{ lender: "Voorbeeldbank N.V.", amount: 350000, date: "2019-03-12", deed: "Hyp3 54321/10" }], []])
+  eq("the hypotheekinformatie: every mortgage as a row, rubbish dropped, no beslag as an empty list", [hyp.soort, hyp.wijze, hyp.velden?.mortgages, hyp.velden?.attachments], ["kadaster_hypotheek", "tekst", [{ lender: "Voorbeeldbank N.V.", amount: 350000, date: "2019-03-12", deed: "Hyp3 54321/10", right: null, also_on: null }], []])
   eq("the akte: the omschrijving word for word, cut out by rule without the model", [(record("f7")!.velden!.property_descriptions as any[])[0], record("f7")!.wijze, record("f7")!.model, record("f7")!.velden!.buyer_name], [{ description: AKTE, cadastral_designation: "Voorbeeldstad B 1234" }, "regel", undefined, null])
   eq("the eigendomsinformatie: known by its name though the model called it something else", [record("f6")!.soort, record("f6")!.zekerheid], ["kadaster_eigendom", 1])
   eq("the photo: read, and the passport number is not kept", [record("f2")!.wijze, record("f2")!.velden?.full_name, record("f2")!.velden?.document_number], ["afbeelding", "Jan Jansen", null])
@@ -274,6 +275,29 @@ async function main() {
   sdk.calls = []
   await leesDossierUit("a1", { opnieuw: true })
   eq("'opnieuw' reads everything again", sdk.calls.length, 6)
+
+  /* ---------- hypotheekinformatie of the Kadaster, by rule ---------- */
+  await seed()
+  const HYP = kadasterOverzicht({ aanduiding: "Voorbeeldstad B 1234", locatie: "Dorpsstraat 1", plaats: "1234 AB Voorbeeldstad", hypotheken: [
+    { stuk: "Hyp3 61001/116", dag: "31-12-2010", bedrag: "\u20ac 750.000", houder: "Voorbeeldbank N.V.", ookOp: "Voorbeelddorp L 51" },
+    { stuk: "Hyp3 79001/179", dag: "14-10-2020", bedrag: "\u20ac 100.000", houder: "Tweede Holding B.V." },
+  ] })
+  map = [{ id: "h1", name: "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: `PDF:${HYP}` }, { id: "h2", name: "hypotheken uit mijn kadaster.pdf", inhoud: `PDF:${HYP}` }]
+  sdk.antwoord = () => geenTegoed()
+  const hr = await leesDossierUit("a1")
+  eq("an overview in the Kadaster's own shape is read without the model, whatever the file is called and also with no credit", [hr.ok, sdk.calls.length, record("h1")?.wijze, record("h2")?.soort, record("h2")?.wijze, aanvraag().analysisStatus], [true, 0, "regel", "kadaster_hypotheek", "regel", "data_ready"])
+  eq("the object, the day of the overview and every mortgage with lender, amount, day, stuk, right and other objects", record("h1")?.velden, {
+    cadastral_designation: "Voorbeeldstad B 1234", property_address: "Dorpsstraat 1, 1234 AB Voorbeeldstad",
+    mortgages: [
+      { lender: "Voorbeeldbank N.V.", amount: 750000, date: "2010-12-31", deed: "Hyp3 61001/116", right: "Eigendom", also_on: "Voorbeelddorp L 51" },
+      { lender: "Tweede Holding B.V.", amount: 100000, date: "2020-10-14", deed: "Hyp3 79001/179", right: "Eigendom", also_on: null },
+    ],
+    attachments: [], reference_date: "2026-12-07",
+  })
+  eq("nothing to warn about", [record("h1")?.letOp, stukBlok(record("h1")!)?.opmerkingen, stukBlok(record("h1")!)?.zonderAi], [undefined, [], true])
+  map = [{ id: "h3", name: "Kadaster Hypotheekinformatie Voorbeeldstad B 1234 2026-12-07.pdf", inhoud: `PDF:${kadasterOverzicht({ aanduiding: "Voorbeeldstad B 1234", locatie: "Dorpsstraat 1", plaats: "1234 AB Voorbeeldstad", hypotheken: [{ stuk: "Hyp3 61001/116", dag: "31-12-2010", bedrag: "\u20ac 750.000", houder: "Voorbeeldbank N.V." }], extra: "BESLAG\nAfkomstig uit stuk Hyp3 80001/5\nIngeschreven op 02-02-2024 om 09:00\nBeslaglegger Ontvanger Voorbeeldstad\n" })}` }]
+  await leesDossierUit("a1")
+  ok("an overview with a beslag is still read by rule, and the window says to read the document itself", record("h3")?.wijze === "regel" && (record("h3")?.velden?.attachments as any[]).length === 1 && stukBlok(record("h3")!)!.opmerkingen.some((x) => x === "Let op: er staat een beslag in. Lees het stuk zelf."))
 
   /* ---------- a deed the rule is not sure of goes to the model ---------- */
   await seed()
