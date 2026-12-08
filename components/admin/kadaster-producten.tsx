@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import type { KadasterPerceel } from "@/lib/kadaster"
+import { KadasterAkte } from "@/components/admin/kadaster-akte"
 import { isKikObject, kikAanduiding, KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, leesAanduiding, type KikGekocht, type KikObject, type KikOmgeving, type KikProduct } from "@/lib/kik-producten"
 
 // The part of the Kadaster dialog that orders eigendomsinformatie,
@@ -392,6 +393,10 @@ export function KadasterProducten({ aanvraagId, object, adresId, percelen, klaar
           })}
         </div>
       ))}
+
+      {/* An akte from the public registers, such as the akte van levering. Only in the real environment:
+          an akte goes into the dossier of a client, and the test environment has no dossier. */}
+      {koppeling.gekoppeld && !test && <KadasterAkte aanvraagId={aanvraagId} />}
     </section>
   )
 }

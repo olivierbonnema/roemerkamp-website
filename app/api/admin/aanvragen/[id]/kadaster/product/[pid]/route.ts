@@ -42,7 +42,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const naam = (typeof d.bestandsnaam === "string" && d.bestandsnaam ? d.bestandsnaam : "kadaster.pdf").replace(/[^\w .()-]/g, "_")
     return new Response(new Uint8Array(pdf), {
       status: 200,
-      headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${naam}"`, "Cache-Control": "private, no-store" },
+      // An akte can be something else than a pdf (an old scan); a product always is one.
+      headers: { "Content-Type": typeof d.contentType === "string" && /^[a-z]+\/[a-z0-9.+-]+$/.test(d.contentType) ? d.contentType : "application/pdf", "Content-Disposition": `inline; filename="${naam}"`, "Cache-Control": "private, no-store" },
     })
   } catch (err) {
     console.error("[admin/kadaster/product] opening failed:", err instanceof Error ? err.message : "unknown")
