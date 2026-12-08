@@ -28,7 +28,11 @@ export const sdk = {
   },
 }
 
-export const fout = (status: number, name = "APIError") => Object.assign(new Error(`status ${status}`), { status, name })
+export const fout = (status: number, name = "APIError", message = `status ${status}`) => Object.assign(new Error(message), { status: status || undefined, name })
+// What the supplier answers when the account has no credit left: a plain 400.
+export const geenTegoed = () => fout(400, "BadRequestError", '400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}')
+// What the SDK throws, before anything is sent, when there is no key.
+export const geenSleutel = () => fout(0, "AnthropicError", "Could not resolve authentication method. Expected either apiKey or authToken to be set.")
 export const tekst = (text: string, stop_reason = "end_turn") => ({ content: [{ type: "text", text }], stop_reason })
 
 export default class Anthropic {

@@ -25,7 +25,7 @@ import "../concepten/harness/setup"
 import { fakeDb } from "../concepten/harness/fake-firestore"
 import { activity } from "../concepten/harness/stubs/activity-log"
 import { fakeDrive } from "../concepten/harness/fake-graph"
-import { sdk, fout, tekst, type Call } from "./stubs/anthropic"
+import { sdk, fout, geenTegoed, tekst, type Call } from "./stubs/anthropic"
 import { AI_MODELLEN, vraagAi } from "../../lib/ai"
 import { POST as extract } from "../../app/api/admin/extract-termsheet/route"
 import { GET as lijst } from "../../app/api/admin/aanvragen/route"
@@ -228,6 +228,12 @@ async function main() {
   sdk.antwoord = pre(() => fout(0, "APIConnectionTimeoutError"))
   r = await vraagExtract()
   ok("a model that does not answer in time is told", /niet op tijd/.test(r.json.source.lezen.ai.uitleg))
+  sdk.antwoord = pre(() => geenTegoed())
+  r = await vraagExtract()
+  ok("no credit left is told, with where to add it", r.status === 200 && /tegoed .* is op/.test(r.json.source.lezen.ai.uitleg) && /console\.anthropic\.com/.test(r.json.source.lezen.ai.uitleg))
+  sdk.antwoord = pre(() => fout(500, "InternalServerError", "500 something else"))
+  r = await vraagExtract()
+  ok("an error nobody foresaw comes with what the supplier said", /De AI gaf een fout terug\. \(500 500 something else\)/.test(r.json.source.lezen.ai.uitleg))
   sdk.geenSleutel = true
   r = await vraagExtract()
   ok("no key for the model is told", r.status === 200 && /sleutel/.test(r.json.source.lezen.ai.uitleg))

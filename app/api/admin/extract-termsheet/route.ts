@@ -5,7 +5,7 @@ import { adminAuth, adminDb } from "@/lib/firebase-admin"
 // personal-drive endpoints silently returned nothing, so the AI pre-fill ran
 // without any dossier documents.
 import { getMsToken, listFolderFiles, downloadFile } from "@/lib/onedrive-direct"
-import { AI_UITLEG, vraagAi } from "@/lib/ai"
+import { aiUitleg, vraagAi } from "@/lib/ai"
 import { pdfTekst } from "@/lib/pdf-tekst"
 import {
   kiesBestanden, koppelObjecten, leesJson, leesObject, letterlijkIn, maskeer, stelSamen, MIN_TEKENS_TEKST,
@@ -510,7 +510,7 @@ export async function POST(req: NextRequest) {
       })
       if (!antwoord.ok) {
         console.error("extract-termsheet: the model did not answer:", antwoord.reden, antwoord.melding)
-        ai = { ok: false, uitleg: AI_UITLEG[antwoord.reden] }
+        ai = { ok: false, uitleg: aiUitleg(antwoord) }
       } else {
         const json = leesJson(antwoord.tekst)
         if (json) {
