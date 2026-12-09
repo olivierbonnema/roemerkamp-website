@@ -8,14 +8,12 @@ import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type 
 import QuoteDialog, { fmtSavedAt, shortUser } from "./quote-dialog"
 import { quoteSummaryLine, type SavedQuote, type SavedQuoteInput } from "@/lib/generators/quote-generator"
 import { actueleCondities, fmtBedrag, fmtPct, type TermsheetStand } from "@/lib/leningen"
-import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Ban, FileText, ListChecks } from "lucide-react"
+import { Upload, X, Trash2, StickyNote, Mail, Ban, FileText, ListChecks } from "lucide-react"
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
 import { GegevensDialog } from "@/components/admin/gegevens-dialog"
 import { ChecklijstDialog } from "@/components/admin/checklijst-dialog"
-import { AI_LEZEN_UIT_TEKST, aiLezenAan } from "@/lib/ai-lezen"
-import { AI_ZOEKEN_UIT_TEKST, aiZoekenAan } from "@/lib/ai-schakelaars"
-import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
+import type { KaartStand } from "@/lib/checks/types"
 
 interface Aanvraag {
   id: string
@@ -83,6 +81,8 @@ interface Aanvraag {
   reputationScanError?: string
   reputationScanResult?: ScanResult
   reputationScanResults?: SubjectResult[]
+  // Where the checklist on the borrower stands: the warnings nobody signed off (lib/checks/server.ts).
+  checklijstStand?: KaartStand | null
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string; bg: string }> = {
@@ -147,55 +147,6 @@ function formatCurrency(raw: string) {
 
 // Combine per-subject scan results into one "worst-case" summary for the card
 
-// Editable subject in the "Personen bewerken" modal (mirrors the server's
-// ScanSubject fields that an admin may correct before (re)running a check).
-type EditableSubject = {
-  type: "natural_person" | "legal_entity"
-  voornaam?: string   // natural person: first name(s)
-  achternaam?: string // natural person: surname (incl. tussenvoegsel)
-  fullName?: string   // legal entity: statutaire naam; persons are composed from voornaam + achternaam
-  dob?: string
-  city?: string
-  address?: string
-  company?: string
-  kvkNummer?: string
-  role?: string
-  loanAmount?: string
-}
-
-// Split a stored name into first name(s) + surname (tussenvoegsel-aware), so the
-// prefill lands in the right column. The admin corrects it from there.
-function splitName(full: string): { voornaam: string; achternaam: string } {
-  const parts = (full || "").trim().split(/\s+/).filter(Boolean)
-  if (parts.length <= 1) return { voornaam: "", achternaam: parts[0] || "" }
-  const prefixes = new Set(["de", "van", "het", "der", "den", "ten", "ter", "la", "le", "du", "von"])
-  let i = parts.length - 1
-  while (i > 0 && prefixes.has(parts[i - 1].toLowerCase())) i--
-  return { voornaam: parts.slice(0, i).join(" "), achternaam: parts.slice(i).join(" ") }
-}
-
-// Client-side mirror of the server's deriveSubjects — prefills the editor.
-function deriveEditableSubjects(a: Aanvraag): EditableSubject[] {
-  const isCompany = a.aanvragerType !== "Particulier" && !!a.bedrijfsnaam
-  const loanAmount = a.leningBedrag || undefined
-  // Use the stored voornaam/achternaam (new aanvragen) so the boxes are exact;
-  // fall back to splitting the single name for older aanvragen.
-  const person = (vn: string | undefined, an: string | undefined, fallback: string | undefined, extra: Partial<EditableSubject>): EditableSubject => {
-    const split = splitName(fallback || "")
-    return { type: "natural_person", voornaam: (vn || "").trim() || split.voornaam, achternaam: (an || "").trim() || split.achternaam, loanAmount, ...extra }
-  }
-  const out: EditableSubject[] = []
-  if (isCompany) {
-    if (a.bedrijfsnaam) out.push({ type: "legal_entity", fullName: a.bedrijfsnaam, company: a.bedrijfsnaam, kvkNummer: a.kvkNummer, address: a.adres, loanAmount })
-    if (a.naam) out.push(person(a.voornaam, a.achternaam, a.naam, { dob: a.geboortedatum, company: a.bedrijfsnaam, role: "vertegenwoordiger / DGA" }))
-    if (a.medeNaam) out.push(person(a.medeVoornaam, a.medeAchternaam, a.medeNaam, { dob: a.medeGeboortedatum, company: a.bedrijfsnaam, role: "medevertegenwoordiger" }))
-  } else {
-    if (a.naam) out.push(person(a.voornaam, a.achternaam, a.naam, { dob: a.geboortedatum }))
-    if (a.medeNaam) out.push(person(a.medeVoornaam, a.medeAchternaam, a.medeNaam, { dob: a.medeGeboortedatum }))
-  }
-  return out
-}
-
 // One label/value line in the overview modal (hidden when the value is empty).
 function OvRow({ label, value }: { label: string; value?: string | number | null }) {
   if (value === undefined || value === null || value === "") return null
@@ -234,12 +185,9 @@ export function AdminAanvragen() {
   const [gegevens, setGegevens] = useState<Aanvraag | null>(null)
   // The aanvraag whose checklist on the borrower is open (components/admin/checklijst-dialog.tsx).
   const [checklijst, setChecklijst] = useState<Aanvraag | null>(null)
-  const [triggeringAnalysis, setTriggeringAnalysis] = useState<string | null>(null)
-  const [retryingScan, setRetryingScan] = useState<string | null>(null)
+  // The achtergrondcheck that is shown was opened from the checklist of this aanvraag: going back opens the list again.
+  const [scanTerug, setScanTerug] = useState<Aanvraag | null>(null)
   const [scanErrorModal, setScanErrorModal] = useState<{ title: string; message: string; link?: { url: string; label: string } } | null>(null)
-  const [checksModal, setChecksModal] = useState<string | null>(null)
-  const [selectedChecks, setSelectedChecks] = useState<Set<string>>(new Set())
-  const [scanEditor, setScanEditor] = useState<{ aanvraagId: string; subjects: EditableSubject[] } | null>(null)
   const [deleteModal, setDeleteModal] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [quoteDeleteModal, setQuoteDeleteModal] = useState<string | null>(null)
@@ -261,10 +209,9 @@ export function AdminAanvragen() {
   const [afgevallenReden, setAfgevallenReden] = useState<Record<string, string>>({})
   // The aanvraag whose rejection dialog is open (components/admin/afwijzen-dialog.tsx).
   const [afwijzen, setAfwijzen] = useState<Aanvraag | null>(null)
-  // The aanvraag whose onderpand is being looked up at the Kadaster (components/admin/kadaster-dialog.tsx),
-  // and the paid products that were ticked for it under "Checks uitvoeren".
-  const [kadaster, setKadaster] = useState<{ aanvraag: Aanvraag; klaarzetten: KikProduct[] } | null>(null)
-  const [kadasterKeuze, setKadasterKeuze] = useState<Set<KikProduct>>(new Set())
+  // The aanvraag whose onderpand is being looked up at the Kadaster (components/admin/kadaster-dialog.tsx).
+  // Opened from the checklist of the aanvraag, and lies on top of it.
+  const [kadaster, setKadaster] = useState<Aanvraag | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Aanvragen for which a "somebody works on this" signal is under way (see touch).
   const touching = useRef<Set<string>>(new Set())
@@ -565,121 +512,6 @@ export function AdminAanvragen() {
     }
   }
 
-  async function triggerAnalysis(aanvraagId: string) {
-    setTriggeringAnalysis(aanvraagId)
-    setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, analysisStatus: "analyzing" } : a))
-    try {
-      const token = await getToken()
-      fetch("/api/admin/trigger-analysis", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ aanvraagId }),
-      }).then(async res => {
-        if (!res.ok) {
-          const data = await res.json()
-          alert(`Gegevens extraheren is niet gelukt. ${data.error || "Onbekende fout."}`)
-          setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, analysisStatus: "error" } : a))
-        }
-      }).catch(() => {
-        alert("Gegevens extraheren is niet gelukt. Probeer het opnieuw.")
-        setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, analysisStatus: "error" } : a))
-      })
-    } finally {
-      setTriggeringAnalysis(null)
-    }
-  }
-
-  async function retryScan(aanvraagId: string, subjects?: EditableSubject[]) {
-    setRetryingScan(aanvraagId)
-    setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, reputationScanStatus: "scanning", reputationScanError: undefined, reputationScanResult: undefined, reputationScanResults: undefined } : a))
-    try {
-      const token = await getToken()
-      fetch("/api/admin/retry-scan", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ aanvraagId, ...(subjects && subjects.length ? { subjects } : {}) }),
-      }).then(async res => {
-        if (!res.ok) {
-          const data = await res.json()
-          setScanErrorModal({ title: "Achtergrondcheck mislukt", message: data.error || "Onbekende fout bij het starten van de achtergrondcheck." })
-          setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, reputationScanStatus: "error" } : a))
-        }
-      }).catch(() => {
-        setScanErrorModal({ title: "Verbinding mislukt", message: "Kon geen verbinding maken met de server. Controleer je internetverbinding en probeer het opnieuw." })
-        setAanvragen(prev => prev.map(a => a.id === aanvraagId ? { ...a, reputationScanStatus: "error" } : a))
-      })
-    } finally {
-      setRetryingScan(null)
-    }
-  }
-
-  const updateSubject = (i: number, patch: Partial<EditableSubject>) =>
-    setScanEditor((prev) => prev ? { ...prev, subjects: prev.subjects.map((s, j) => j === i ? { ...s, ...patch } : s) } : prev)
-  const removeSubject = (i: number) =>
-    setScanEditor((prev) => prev ? { ...prev, subjects: prev.subjects.filter((_, j) => j !== i) } : prev)
-  const addSubject = () =>
-    setScanEditor((prev) => prev ? { ...prev, subjects: [...prev.subjects, { type: "natural_person" }] } : prev)
-  // Compose ScanSubject-shaped payload: fullName from voornaam+achternaam (person)
-  // or the entity name; drop empty/undefined fields.
-  const composeSubjects = (subjects: EditableSubject[]): EditableSubject[] =>
-    subjects.map((s): EditableSubject => {
-      const fullName = s.type === "natural_person"
-        ? `${s.voornaam || ""} ${s.achternaam || ""}`.trim()
-        : (s.fullName || "").trim()
-      const out: EditableSubject = { type: s.type, fullName }
-      if (s.dob) out.dob = s.dob
-      if (s.city) out.city = s.city
-      if (s.address) out.address = s.address
-      if (s.company) out.company = s.company
-      if (s.kvkNummer) out.kvkNummer = s.kvkNummer
-      if (s.role) out.role = s.role
-      if (s.loanAmount) out.loanAmount = s.loanAmount
-      return out
-    }).filter((s) => (s.fullName || "").trim())
-
-  // The editable persons/companies list, shown inside the "Checks uitvoeren" modal.
-  const renderSubjectEditor = () => {
-    if (!scanEditor) return null
-    return (
-      <div className="space-y-3 mt-3">
-        {scanEditor.subjects.map((s, i) => (
-          <div key={i} className="border border-gray-200 rounded-xl p-3 bg-white">
-            <div className="flex items-center justify-between mb-2">
-              <select value={s.type} onChange={(e) => updateSubject(i, { type: e.target.value as EditableSubject["type"] })} className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 font-sans bg-white">
-                <option value="natural_person">Persoon</option>
-                <option value="legal_entity">Bedrijf</option>
-              </select>
-              <button onClick={() => removeSubject(i)} className="text-xs text-gray-400 hover:text-red-500 font-sans transition-colors">Verwijderen</button>
-            </div>
-            {s.type === "natural_person" ? (
-              <>
-                <div className="grid grid-cols-2 gap-2 mb-2">
-                  <input value={s.voornaam || ""} onChange={(e) => updateSubject(i, { voornaam: e.target.value })} placeholder="Voornaam (voluit)" className="border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#1E3A5F]" />
-                  <input value={s.achternaam || ""} onChange={(e) => updateSubject(i, { achternaam: e.target.value })} placeholder="Achternaam" className="border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#1E3A5F]" />
-                </div>
-                <input value={s.dob || ""} onChange={(e) => updateSubject(i, { dob: e.target.value })} placeholder="Geboortedatum (DD-MM-JJJJ)" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#1E3A5F]" />
-              </>
-            ) : (
-              <>
-                <input value={s.fullName || ""} onChange={(e) => updateSubject(i, { fullName: e.target.value })} placeholder="Statutaire bedrijfsnaam" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans mb-2 focus:outline-none focus:border-[#1E3A5F]" />
-                <input value={s.address || ""} onChange={(e) => updateSubject(i, { address: e.target.value })} placeholder="Volledig adres (straat, huisnummer, postcode, plaats)" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans mb-2 focus:outline-none focus:border-[#1E3A5F]" />
-                <input value={s.kvkNummer || ""} onChange={(e) => updateSubject(i, { kvkNummer: e.target.value })} placeholder="KvK-nummer" className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#1E3A5F]" />
-              </>
-            )}
-          </div>
-        ))}
-        <button onClick={addSubject} className="w-full py-2 text-sm font-sans border border-dashed border-gray-300 rounded-xl text-gray-500 hover:border-[#311E86] hover:text-[#311E86] transition-colors">
-          + Persoon / bedrijf toevoegen
-        </button>
-        {scanEditor.subjects.some((s) => s.type === "legal_entity") && !scanEditor.subjects.some((s) => s.type === "natural_person") && (
-          <p className="text-xs font-sans text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-            Alleen het bedrijf staat ingesteld. Voeg de vertegenwoordiger/DGA (persoon) toe voor een volledige WWFT-check.
-          </p>
-        )}
-      </div>
-    )
-  }
-
   async function deleteAanvraag(id: string) {
     setDeleting(true)
     try {
@@ -720,6 +552,11 @@ export function AdminAanvragen() {
     const scanAanvraag = aanvragen.find(a => a.id === scanDetailId)
     const multi = scanAanvraag?.reputationScanResults
     const single = scanAanvraag?.reputationScanResult
+    // Back to where it was opened from: the checklist of the aanvraag, or the list.
+    const terugVanScan = () => {
+      setScanDetailId(null)
+      if (scanTerug) { setChecklijst(scanTerug); setScanTerug(null) }
+    }
     if (!scanAanvraag || (!multi?.length && !single)) {
       setScanDetailId(null)
     } else {
@@ -728,8 +565,8 @@ export function AdminAanvragen() {
         : [{ subjectName: scanAanvraag.naam, subjectType: "natural_person", result: single!, error: null }]
       return (
         <div className="space-y-6">
-          <button onClick={() => setScanDetailId(null)} className="text-sm font-sans text-[#311E86] hover:underline">
-            ← Terug naar aanvragen
+          <button data-scan-terug onClick={terugVanScan} className="text-sm font-sans text-[#311E86] hover:underline">
+            {scanTerug ? "← Terug naar de checklijst" : "← Terug naar aanvragen"}
           </button>
           {items.length > 1 && (
             <p className="text-sm font-sans text-gray-500">{items.length} aparte checks — één per persoon/bedrijf.</p>
@@ -1096,80 +933,54 @@ export function AdminAanvragen() {
                 </span>
               )}
 
-              {/* Checks uitvoeren - combined button */}
-              {a.analysisStatus !== "analyzing" && a.reputationScanStatus !== "scanning" && (
-                <>
-                  {a.analysisStatus === "completed" || scan ? (
-                    <div className="flex items-center gap-2">
-                      {a.analysisStatus === "completed" && (
-                        <button
-                          onClick={() => { touch(a); setSelectedId(a.id) }}
-                          className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#311E86] text-white hover:bg-[#26175e] transition-colors"
-                        >
-                          AI Analyse bekijken
-                        </button>
-                      )}
-                      {scan && (
-                        <button
-                          onClick={() => { touch(a); setScanDetailId(a.id) }}
-                          className={`px-4 py-1.5 text-xs font-medium font-sans rounded-full transition-colors ${
-                            scan.killSignal
-                              ? "bg-red-600 text-white hover:bg-red-700"
-                              : "border border-emerald-600 text-emerald-700 hover:bg-emerald-600 hover:text-white"
-                          }`}
-                        >
-                          Achtergrondcheck bekijken
-                        </button>
-                      )}
-                    </div>
-                  ) : null}
-
-                  {/* What the portal itself read is shown in a window; an overview the old
-                      service made (a pdf in the dossier) keeps its link. */}
-                  {a.analysisReadyAt ? (
-                    <button
-                      data-gegevens-knop
-                      onClick={() => { touch(a); setGegevens(a) }}
-                      className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#311E86] text-white hover:bg-[#26175e] transition-colors"
-                    >
-                      Gegevens bekijken
-                    </button>
-                  ) : null}
-                  {!a.analysisReadyAt && a.analysisStatus === "data_ready" && (a.dossierUrl || a.driveFolderUrl) && (
-                    <a
-                      href={a.dossierUrl || a.driveFolderUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => touch(a)}
-                      className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#311E86] text-white hover:bg-[#26175e] transition-colors"
-                    >
-                      Gegevensoverzicht openen
-                    </a>
-                  )}
-
-                  {/* "Checks uitvoeren": always there, because the Kadaster can be asked for every aanvraag.
-                      Extracting and the achtergrondcheck need the dossier folder (see the window). */}
+              {/* The checklist on the borrower is the one starting point for checking an aanvraag
+                  (lib/checks, components/admin/checklijst-dialog.tsx). The registers, the documents
+                  and the Kadaster are fetched from inside it, and what they bring fills the list.
+                  Opening it runs the free rules only. On the button: the warnings nobody signed off.
+                  Until 2026-12-09 the card had a window "Checks uitvoeren" and buttons to look at
+                  the achtergrondcheck and at the gegevens; those are in the list now. */}
+              {(() => {
+                const stand = a.checklijstStand
+                const uitleg = stand
+                  ? `Stand van ${new Date(stand.op).toLocaleString("nl-NL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}: ${stand.stop} stop en ${stand.letOp} let op nog niet afgetekend, ${stand.onbekend} ${stand.onbekend === 1 ? "punt" : "punten"} nog niet bekend.`
+                  : "De checks op de leningnemer en het onderpand. Registers, stukken en Kadaster haal je in de lijst op."
+                return (
                   <button
-                    data-checks-knop
-                    onClick={() => { touch(a); setChecksModal(a.id); setSelectedChecks(new Set()); setKadasterKeuze(new Set()); setScanEditor({ aanvraagId: a.id, subjects: deriveEditableSubjects(a) }) }}
-                    className="px-4 py-1.5 text-xs font-medium font-sans rounded-full bg-[#F75D20] text-white hover:bg-[#e04d15] transition-colors inline-flex items-center gap-1.5"
+                    data-checklijst-knop
+                    onClick={() => { touch(a); setChecklijst(a) }}
+                    title={uitleg}
+                    className="pl-4 pr-3 py-1.5 text-xs font-medium font-sans rounded-full bg-[#1E3A5F] text-white hover:bg-[#2a4d7a] transition-colors inline-flex items-center gap-1.5"
                   >
-                    <PlayCircle size={13} />
-                    Checks uitvoeren
+                    <ListChecks size={13} />
+                    Checklijst
+                    {stand && stand.stop > 0 && <span data-checklijst-stop className="px-1.5 py-px rounded-full bg-red-500 text-white text-[11px]">{stand.stop} stop</span>}
+                    {stand && stand.letOp > 0 && <span data-checklijst-letop className="px-1.5 py-px rounded-full bg-amber-300 text-amber-950 text-[11px]">{stand.letOp} let op</span>}
+                    {stand && stand.stop === 0 && stand.letOp === 0 && <span data-checklijst-rustig className="px-1.5 py-px rounded-full bg-white/15 text-white text-[11px]">geen waarschuwing</span>}
                   </button>
-                </>
-              )}
+                )
+              })()}
 
-              {/* The checklist on the borrower: every check with its outcome (lib/checks).
-                  Opening it runs the free rules only; the registers take a click of their own. */}
-              <button
-                data-checklijst-knop
-                onClick={() => { touch(a); setChecklijst(a) }}
-                className="px-4 py-1.5 text-xs font-medium font-sans rounded-full border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors inline-flex items-center gap-1.5"
-              >
-                <ListChecks size={13} />
-                Checklijst
-              </button>
+              {/* What the old service made stays within reach: its AI analysis, and its overview
+                  pdf in the dossier. What the portal itself read is shown from the checklist. */}
+              {a.analysisStatus === "completed" && (
+                <button
+                  onClick={() => { touch(a); setSelectedId(a.id) }}
+                  className="px-4 py-1.5 text-xs font-medium font-sans rounded-full border border-[#311E86] text-[#311E86] hover:bg-[#311E86] hover:text-white transition-colors"
+                >
+                  AI Analyse bekijken
+                </button>
+              )}
+              {!a.analysisReadyAt && a.analysisStatus === "data_ready" && (a.dossierUrl || a.driveFolderUrl) && (
+                <a
+                  href={a.dossierUrl || a.driveFolderUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => touch(a)}
+                  className="px-4 py-1.5 text-xs font-medium font-sans rounded-full border border-[#311E86] text-[#311E86] hover:bg-[#311E86] hover:text-white transition-colors"
+                >
+                  Gegevensoverzicht openen
+                </a>
+              )}
 
               {/* Analysis error */}
               {a.analysisStatus === "error" && a.analysisError && (
@@ -1249,6 +1060,23 @@ export function AdminAanvragen() {
         )
       })}
 
+      {/* The checklist comes first: the windows it opens (the gegevens, the Kadaster) lie on top
+          of it, and when one of them closes the list is brought up to date. */}
+      {checklijst && (
+        <ChecklijstDialog
+          aanvraagId={checklijst.id}
+          naam={checklijst.bedrijfsnaam || checklijst.naam}
+          bedekt={!!gegevens || !!kadaster}
+          onClose={() => setChecklijst(null)}
+          onStand={(kaart) => setAanvragen(prev => prev.map(a => a.id === checklijst.id ? { ...a, checklijstStand: kaart } : a))}
+          // The card shows the run and the list of aanvragen follows it until it is done.
+          onStukkenGestart={() => setAanvragen(prev => prev.map(a => a.id === checklijst.id ? { ...a, analysisStatus: "analyzing" } : a))}
+          onGegevens={() => setGegevens(checklijst)}
+          onKadaster={() => setKadaster(checklijst)}
+          onAchtergrondcheck={() => { setScanTerug(checklijst); setChecklijst(null); setScanDetailId(checklijst.id) }}
+        />
+      )}
+
       {gegevens && (
         <GegevensDialog
           aanvraagId={gegevens.id}
@@ -1259,12 +1087,8 @@ export function AdminAanvragen() {
         />
       )}
 
-      {checklijst && (
-        <ChecklijstDialog aanvraagId={checklijst.id} naam={checklijst.bedrijfsnaam || checklijst.naam} onClose={() => setChecklijst(null)} />
-      )}
-
       {kadaster && (
-        <KadasterDialog aanvraagId={kadaster.aanvraag.id} naam={kadaster.aanvraag.bedrijfsnaam || kadaster.aanvraag.naam} klaarzetten={kadaster.klaarzetten} onClose={() => setKadaster(null)} />
+        <KadasterDialog aanvraagId={kadaster.id} naam={kadaster.bedrijfsnaam || kadaster.naam} onClose={() => setKadaster(null)} />
       )}
 
       {afwijzen && (
@@ -1343,146 +1167,6 @@ export function AdminAanvragen() {
           </div>
         </div>
       )}
-
-      {/* Checks modal */}
-      {checksModal && (() => {
-        const ca = aanvragen.find(a => a.id === checksModal)
-        if (!ca) return null
-        const analysisRunnable = !!(ca.driveFolderId && ca.analysisStatus !== "analyzing")
-        // Without a dossier folder this window could not be opened before the Kadaster moved in here:
-        // the achtergrondcheck keeps that condition.
-        const scanRunnable = !!ca.driveFolderId && ca.reputationScanStatus !== "scanning"
-        const toggleKadaster = (product: KikProduct) => {
-          setKadasterKeuze(prev => {
-            const next = new Set(prev)
-            if (next.has(product)) next.delete(product)
-            else next.add(product)
-            return next
-          })
-        }
-        const toggleCheck = (key: string) => {
-          setSelectedChecks(prev => {
-            const next = new Set(prev)
-            if (next.has(key)) next.delete(key)
-            else next.add(key)
-            return next
-          })
-        }
-        const runSelected = () => {
-          if (selectedChecks.has("analysis")) triggerAnalysis(checksModal)
-          if (selectedChecks.has("scan")) retryScan(checksModal, scanEditor ? composeSubjects(scanEditor.subjects) : undefined)
-          // The Kadaster answers in its own window. A paid product that was ticked is not ordered here:
-          // the window asks for it per parcel, with the price, and each order takes its own click.
-          if (selectedChecks.has("kadaster")) setKadaster({ aanvraag: ca, klaarzetten: KIK_PRODUCT_VOLGORDE.filter(p => kadasterKeuze.has(p)) })
-          setChecksModal(null)
-          setSelectedChecks(new Set())
-          setScanEditor(null)
-        }
-        return (
-          <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => { setChecksModal(null); setScanEditor(null) }}>
-            <div className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
-              <h3 className="font-serif text-xl text-[#1E3A5F] mb-1">Checks uitvoeren</h3>
-              <p className="text-sm text-gray-400 font-sans mb-5">Selecteer welke checks u wilt starten voor {ca.naam}.</p>
-              <div className="space-y-3">
-                {analysisRunnable && (
-                  <label
-                    className={`flex items-start gap-3 w-full text-left px-4 py-3 rounded-lg border cursor-pointer transition-colors ${
-                      selectedChecks.has("analysis") ? "border-[#F75D20] bg-[#F75D20]/5" : "border-gray-200 hover:border-gray-300"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedChecks.has("analysis")}
-                      onChange={() => toggleCheck("analysis")}
-                      className="mt-0.5 accent-[#F75D20]"
-                    />
-                    <div>
-                      <p className="text-sm font-medium font-sans text-gray-900">
-                        {(ca.analysisStatus === "data_ready" || ca.analysisStatus === "completed") ? "Gegevens opnieuw extraheren" : ca.analysisStatus === "error" ? "Gegevens extraheren (opnieuw)" : "Gegevens extraheren"}
-                      </p>
-                      <p className="text-xs text-gray-400 font-sans mt-0.5">De stukken in de dossiermap lezen en de gegevens per stuk bewaren. Wat al gelezen is en niet is veranderd, wordt niet opnieuw gelezen.</p>
-                      {!aiLezenAan() && <p data-ai-lezen-uit className="text-xs text-gray-500 font-sans mt-1">{AI_LEZEN_UIT_TEKST} Alleen de akte van levering en de hypotheekinformatie van het Kadaster worden gelezen.</p>}
-                    </div>
-                  </label>
-                )}
-                {scanRunnable && (
-                  <div className={`rounded-lg border p-3 transition-colors ${selectedChecks.has("scan") ? "border-teal-500 bg-teal-50" : "border-gray-200"}`}>
-                    <label className="flex items-start gap-3 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedChecks.has("scan")}
-                        onChange={() => toggleCheck("scan")}
-                        className="mt-0.5 accent-teal-600"
-                      />
-                      <div>
-                        <p className="text-sm font-medium font-sans text-gray-900">
-                          {ca.reputationScanResult ? "Achtergrondcheck opnieuw" : ca.reputationScanStatus === "error" ? "Achtergrondcheck opnieuw" : "Achtergrondcheck"}
-                        </p>
-                        {aiZoekenAan()
-                          ? <p className="text-xs text-gray-400 font-sans mt-0.5">Zoekt per persoon en per bedrijf <strong>apart</strong> in de registers en op internet. Vul hieronder de gegevens aan (bijv. de volledige voornaam) voor een betrouwbaardere match.</p>
-                          : <p data-ai-zoeken-uit className="text-xs text-gray-500 font-sans mt-0.5">{AI_ZOEKEN_UIT_TEKST} Elke persoon en elk bedrijf wordt <strong>apart</strong> nagekeken. De screening op sanctielijsten kost ongeveer 10 cent per naam.</p>}
-                      </div>
-                    </label>
-                    {renderSubjectEditor()}
-                  </div>
-                )}
-                <div data-check="kadaster" className={`rounded-lg border p-3 transition-colors ${selectedChecks.has("kadaster") ? "border-[#1E3A5F] bg-[#1E3A5F]/5" : "border-gray-200"}`}>
-                  <label className="flex items-start gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedChecks.has("kadaster")}
-                      onChange={() => toggleCheck("kadaster")}
-                      className="mt-0.5 accent-[#1E3A5F]"
-                    />
-                    <div>
-                      <p className="text-sm font-medium font-sans text-gray-900">Kadaster</p>
-                      <p className="text-xs text-gray-400 font-sans mt-0.5">Het adres, de kadastrale aanduiding en het pand van het onderpand. Dit is gratis.</p>
-                    </div>
-                  </label>
-                  {selectedChecks.has("kadaster") && (
-                    <div className="mt-3 ml-7 pt-3 border-t border-[#1E3A5F]/15" data-kadaster-producten>
-                      <p className="text-xs font-medium font-sans text-gray-700 mb-2">Ook opvragen, tegen betaling aan het Kadaster</p>
-                      <div className="space-y-2">
-                        {KIK_PRODUCT_VOLGORDE.map(product => (
-                          <label key={product} className="flex items-start gap-2.5 cursor-pointer" data-kadaster-product={product}>
-                            <input
-                              type="checkbox"
-                              checked={kadasterKeuze.has(product)}
-                              onChange={() => toggleKadaster(product)}
-                              className="mt-0.5 accent-[#1E3A5F]"
-                            />
-                            <span className="text-xs font-sans text-gray-600">
-                              <span className="font-medium text-gray-900">{KIK_PRODUCTEN[product].naam}</span>
-                              {`, € ${KIK_PRODUCTEN[product].prijs} per perceel. `}
-                              {KIK_PRODUCTEN[product].uitleg}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                      <p className="text-xs text-gray-400 font-sans mt-2.5">Met aanvinken bestelt u nog niets. In het venster van het Kadaster bevestigt u elke bestelling apart, met de prijs erbij.</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 mt-5">
-                <button
-                  onClick={() => { setChecksModal(null); setScanEditor(null) }}
-                  className="px-4 py-2.5 text-sm font-medium font-sans border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-                >
-                  Annuleren
-                </button>
-                <button
-                  onClick={runSelected}
-                  disabled={selectedChecks.size === 0}
-                  className="px-5 py-2.5 text-sm font-medium font-sans bg-[#F75D20] text-white rounded-lg hover:bg-[#e04d15] transition-colors disabled:opacity-50"
-                >
-                  {selectedChecks.size === 0 ? "Selecteer checks" : `Start ${selectedChecks.size} check${selectedChecks.size > 1 ? "s" : ""}`}
-                </button>
-              </div>
-            </div>
-          </div>
-        )
-      })()}
 
       {/* Delete confirmation modal */}
       {/* Overzicht aanvraag */}

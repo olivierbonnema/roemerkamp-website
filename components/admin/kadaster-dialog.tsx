@@ -14,8 +14,10 @@ import { NODIG, nogOpTeVragen, standTekst, standVan } from "@/lib/kadaster-overz
 // per onderpand. How it works: lib/kadaster.ts.
 // The owner, the mortgages and the kadastrale kaart are paid products, ordered
 // per parcel (components/admin/kadaster-producten.tsx). The window is opened
-// from "Checks uitvoeren" on the card of an aanvraag; `klaarzetten` are the
-// paid products that were ticked there.
+// from the checklist of an aanvraag (components/admin/checklijst-dialog.tsx)
+// and lies on top of it. `klaarzetten`: paid products whose question is opened
+// beforehand; the window "Checks uitvoeren" used it until 2026-12-09 and
+// nothing passes it now.
 //
 // Every onderpand has its own card, one under the other (Olivier, 2026-12-08:
 // "Vaak hebben we 2 of meer onderpanden dus hier moeten we ook de gegevens

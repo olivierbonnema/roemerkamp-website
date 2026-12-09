@@ -15,7 +15,9 @@ import { DISCLAIMER, overzicht, perOnderpand, type StukBlok } from "@/lib/stukke
 // been read once could not be read again to see whether it works now): starts
 // a run that reads every document again, also what was read before, and the
 // window follows it until it is done. The cheaper run, which only reads what
-// is new or changed, stays under "Checks uitvoeren".
+// is new or changed, is started from the checklist of the aanvraag (Stukken,
+// components/admin/checklijst-dialog.tsx). This window is opened from there
+// too and lies on top of it.
 //
 // Several onderpanden (Olivier, 2026-12-08): the documents that are about an
 // onderpand stand under that onderpand, the rest after them
@@ -190,7 +192,7 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
               </p>
               {data.over > 0 && (
                 <p data-gegevens-over className="text-sm font-sans text-amber-700">
-                  {data.over === 1 ? "Eén stuk is" : `${data.over} stukken zijn`} nog niet aan de beurt gekomen. Kies opnieuw Gegevens extraheren om verder te lezen. Wat al gelezen is, wordt niet opnieuw gelezen.
+                  {data.over === 1 ? "Eén stuk is" : `${data.over} stukken zijn`} nog niet aan de beurt gekomen. Kies in de checklijst bij Stukken opnieuw voor lezen om verder te gaan. Wat al gelezen is, wordt niet opnieuw gelezen.
                 </p>
               )}
               {groepen ? groepen.map((g) => (

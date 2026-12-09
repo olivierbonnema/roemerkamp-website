@@ -114,7 +114,7 @@ const lijstveld = (s: StukRecord, sleutel: string): Record<string, unknown>[] =>
 
 // Why a document is not known: nothing was read yet, or documents are waiting.
 function nietGelezenTekst(ctx: Context, wat: string): string {
-  if (ctx.stukken.length === 0) return `Geen ${wat} bekend: de stukken van dit dossier zijn nog niet uitgelezen (Checks uitvoeren, Gegevens extraheren).`
+  if (ctx.stukken.length === 0) return `Geen ${wat} bekend: de stukken van dit dossier zijn nog niet gelezen (bovenaan deze lijst, bij Stukken).`
   const niet = ctx.stukken.filter((s) => s.status === "niet_gelezen").length
   if (niet > 0) return `Geen ${wat} gelezen. ${niet} ${niet === 1 ? "stuk" : "stukken"} in het dossier ${niet === 1 ? "is" : "zijn"} niet gelezen: kijk zelf of het erbij zit.`
   return `Geen ${wat} tussen de gelezen stukken.`

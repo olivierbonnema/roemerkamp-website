@@ -56,6 +56,11 @@ export interface RegisterSubject {
   naam: string
   type: "natural_person" | "legal_entity"
   dob?: string
+  // What the search went on, when a colleague had it apart: the surname of a
+  // person, the KvK number of a company. Kept so the next time starts from
+  // the same list (server.ts, teRaadplegen).
+  achternaam?: string
+  kvkNummer?: string
   sancties: { result: SanctionsScreenResult | null; error: string | null }
   /** Null for a company: only a person can be under curatele or bewind. */
   curatele: { result: CcbrResult | null; error: string | null } | null
@@ -76,6 +81,47 @@ export interface CheckStand extends CheckDef {
   open: boolean
   /** How many lines the log holds for this check. */
   regels: number
+}
+
+/**
+ * A person or company the registers are asked about, as the screen shows it
+ * before the click and gives it back. A colleague can correct the list: a
+ * first name in full, a missing date of birth, a company that is not in the
+ * aanvraag.
+ */
+export interface TeRaadplegen {
+  type: "natural_person" | "legal_entity"
+  /** The full name of the person, or the name of the company. */
+  naam: string
+  /** A person only. */
+  voornaam: string
+  achternaam: string
+  geboortedatum: string
+  /** A company only. */
+  kvkNummer: string
+}
+
+/**
+ * Where the list stands, for the card of the aanvraag (the field
+ * checklijstStand on the aanvraag): the warnings nobody signed off yet, and
+ * how many points are not known. The one thing the checklist writes outside
+ * its own log.
+ */
+export interface KaartStand {
+  stop: number
+  letOp: number
+  onbekend: number
+  op: number
+}
+
+/** The sources of the list: what was fetched when. Shown on top of the window. */
+export interface Bronnen {
+  /** The documents in the dossier folder ("Gegevens extraheren", lib/dossier-uitlezen.ts). */
+  stukken: { map: boolean; status: string | null; gelezenOp: number | null; aantal: number; over: number; fout: string | null }
+  /** The paid products that were ordered at the Kadaster for this aanvraag. */
+  kadaster: { producten: number; laatst: number | null }
+  /** The last achtergrondcheck kept on the aanvraag, when there is one. */
+  achtergrondcheck: { op: number | null; zonderAi: boolean } | null
 }
 
 export interface Totalen {

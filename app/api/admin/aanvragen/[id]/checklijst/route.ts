@@ -10,15 +10,17 @@ import { beoordeelMetDeHand, historieVoor, raadpleegRegisters, standVoor, tekenA
 // POST { actie }
 //   "bijwerken"        run the rules on the data the portal holds. Asks
 //                      nothing outside the portal and costs nothing.
-//   "registers"        ask the sanctions list, the curatele register and the
-//                      insolvency register about the persons and the company
-//                      of the aanvraag. Only on a click: the sanctions
-//                      screening costs money per name.
+//   "registers"        { subjecten? }: ask the sanctions list, the curatele
+//                      register and the insolvency register about the persons
+//                      and the company of the aanvraag, or about the list a
+//                      colleague corrected on the screen. Only on a click: the
+//                      sanctions screening costs money per name.
 //   "beoordelen"       { check, uitkomst, tekst }: an outcome by hand.
 //   "aftekenen"        { check, tekst }: sign off a warning with a note.
 //
-// The checklist never changes the aanvraag itself: not its status, not its
-// fields. It only adds lines to aanvragen/{id}/checklijst.
+// The checklist adds lines to aanvragen/{id}/checklijst. On the aanvraag
+// itself it keeps one field, checklijstStand, for the card (how many warnings
+// are open). It never changes the status or any other field of the aanvraag.
 
 // The registers answer within seconds each; a hit in the insolvency register
 // takes a few requests more.
@@ -50,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const admin = await verifyAdmin(req)
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const { id } = await params
-  let body: { actie?: unknown; check?: unknown; uitkomst?: unknown; tekst?: unknown }
+  let body: { actie?: unknown; check?: unknown; uitkomst?: unknown; tekst?: unknown; subjecten?: unknown }
   try {
     body = await req.json()
   } catch {
@@ -64,7 +66,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (body.actie === "bijwerken") return antwoord(await werkBij(id))
 
     if (body.actie === "registers") {
-      const uit = await raadpleegRegisters(id, door)
+      const uit = await raadpleegRegisters(id, door, body.subjecten)
       if (uit && !isFout(uit)) await log("checklijst_registers", { namen: String(uit.registers?.namen.length ?? 0) })
       return antwoord(uit)
     }
