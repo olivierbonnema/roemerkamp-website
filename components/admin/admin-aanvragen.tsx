@@ -8,10 +8,11 @@ import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type 
 import QuoteDialog, { fmtSavedAt, shortUser } from "./quote-dialog"
 import { quoteSummaryLine, type SavedQuote, type SavedQuoteInput } from "@/lib/generators/quote-generator"
 import { actueleCondities, fmtBedrag, fmtPct, type TermsheetStand } from "@/lib/leningen"
-import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Ban, FileText } from "lucide-react"
+import { Upload, X, Trash2, PlayCircle, StickyNote, Mail, Ban, FileText, ListChecks } from "lucide-react"
 import { AfwijzenDialog } from "@/components/admin/afwijzen-dialog"
 import { KadasterDialog } from "@/components/admin/kadaster-dialog"
 import { GegevensDialog } from "@/components/admin/gegevens-dialog"
+import { ChecklijstDialog } from "@/components/admin/checklijst-dialog"
 import { AI_LEZEN_UIT_TEKST, aiLezenAan } from "@/lib/ai-lezen"
 import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
 
@@ -230,6 +231,8 @@ export function AdminAanvragen() {
   const [scanDetailId, setScanDetailId] = useState<string | null>(null)
   // The aanvraag whose window "Gegevens uit de stukken" is open.
   const [gegevens, setGegevens] = useState<Aanvraag | null>(null)
+  // The aanvraag whose checklist on the borrower is open (components/admin/checklijst-dialog.tsx).
+  const [checklijst, setChecklijst] = useState<Aanvraag | null>(null)
   const [triggeringAnalysis, setTriggeringAnalysis] = useState<string | null>(null)
   const [retryingScan, setRetryingScan] = useState<string | null>(null)
   const [scanErrorModal, setScanErrorModal] = useState<{ title: string; message: string; link?: { url: string; label: string } } | null>(null)
@@ -1156,6 +1159,17 @@ export function AdminAanvragen() {
                 </>
               )}
 
+              {/* The checklist on the borrower: every check with its outcome (lib/checks).
+                  Opening it runs the free rules only; the registers take a click of their own. */}
+              <button
+                data-checklijst-knop
+                onClick={() => { touch(a); setChecklijst(a) }}
+                className="px-4 py-1.5 text-xs font-medium font-sans rounded-full border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors inline-flex items-center gap-1.5"
+              >
+                <ListChecks size={13} />
+                Checklijst
+              </button>
+
               {/* Analysis error */}
               {a.analysisStatus === "error" && a.analysisError && (
                 <span className="text-xs font-sans text-red-600">{a.analysisError}</span>
@@ -1242,6 +1256,10 @@ export function AdminAanvragen() {
           // The card shows the run and the list follows it until it is done.
           onGestart={() => setAanvragen(prev => prev.map(a => a.id === gegevens.id ? { ...a, analysisStatus: "analyzing" } : a))}
         />
+      )}
+
+      {checklijst && (
+        <ChecklijstDialog aanvraagId={checklijst.id} naam={checklijst.bedrijfsnaam || checklijst.naam} onClose={() => setChecklijst(null)} />
       )}
 
       {kadaster && (

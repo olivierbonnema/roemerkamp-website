@@ -39,6 +39,15 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       console.error("[admin/aanvragen] removing the read documents failed:", err instanceof Error ? err.message : "unknown")
     }
 
+    // The lines of its checklist go with it too (lib/checks): outcomes of the
+    // registers about a person must not stay behind without their aanvraag.
+    try {
+      const checklijst = await adminDb.collection("aanvragen").doc(id).collection("checklijst").get()
+      await Promise.all(checklijst.docs.map((d) => d.ref.delete()))
+    } catch (err) {
+      console.error("[admin/aanvragen] removing the checklist failed:", err instanceof Error ? err.message : "unknown")
+    }
+
     await adminDb.collection("aanvragen").doc(id).delete()
 
     await logActivity({
