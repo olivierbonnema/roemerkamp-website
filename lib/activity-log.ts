@@ -49,6 +49,9 @@ export type ActivityAction =
   | "kadaster_gekoppeld"
   | "kadaster_product_gekocht"
   | "kadaster_product_geopend"
+  | "checklijst_registers"
+  | "checklijst_beoordeeld"
+  | "checklijst_afgetekend"
 
 export interface LogEntry {
   action: ActivityAction

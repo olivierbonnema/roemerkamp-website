@@ -1,6 +1,7 @@
 "use client"
 
 import React from "react"
+import { sanctieUitkomst } from "@/lib/register-tekst"
 import { Document, Page, Text, View, Image, StyleSheet, Font } from "@react-pdf/renderer"
 import { LEGAL_NAME } from "../company"
 
@@ -26,7 +27,7 @@ export interface CheckPdfScanResult {
   cleanProfile?: string
   searchAuditTrail?: { query: string; tier: string; hitsReviewed: number; usefulHits: number }[]
   gapsAndManualChecks?: string[]
-  sanctionsScreening?: { performed?: boolean; candidates?: number; hasSanctionTopic?: boolean; hasPepTopic?: boolean }
+  sanctionsScreening?: { performed?: boolean; candidates?: number; hasSanctionTopic?: boolean; hasPepTopic?: boolean; hasRcaTopic?: boolean; hasWantedTopic?: boolean; hasRegulatoryTopic?: boolean }
   curateleCheck?: { performed?: boolean; treffers?: number; actieveRegistratie?: boolean }
   insolventieCheck?: { performed?: boolean; publicaties?: number; actieveInsolventie?: boolean }
 }
@@ -184,17 +185,7 @@ function SubjectReport({ name, type, result, error }: {
   const registers: string[] = []
   const scr = result.sanctionsScreening
   if (scr?.performed) {
-    registers.push(
-      `Sanctie- en PEP-lijsten (OpenSanctions): ${
-        scr.hasSanctionTopic
-          ? "treffer op een sanctielijst"
-          : scr.hasPepTopic
-            ? "geen sanctietreffer, wel een politiek prominent persoon"
-            : scr.candidates
-              ? `${scr.candidates} mogelijke naamgenoten, geen sanctietreffer`
-              : "geen treffer"
-      }.`
-    )
+    registers.push(`Sanctie- en PEP-lijsten (OpenSanctions): ${sanctieUitkomst(scr).tekst}.`)
   }
   const cur = result.curateleCheck
   if (cur?.performed) {

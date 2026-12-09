@@ -2,30 +2,17 @@ import Anthropic from "@anthropic-ai/sdk"
 import { adminDb } from "@/lib/firebase-admin"
 import { screenSanctions, screeningPromptBlock } from "@/lib/sanctions-screen"
 import { checkCuratele, ccbrPromptBlock, splitDutchName, splitSurnameField } from "@/lib/ccbr"
-import { checkInsolventie, cirPromptBlock } from "@/lib/cir"
+import { checkInsolventie, checkInsolventieBedrijf, cirPromptBlock } from "@/lib/cir"
+import { pasStopsToe, registerStops } from "@/lib/register-oordeel"
+import { cleanSubject, deriveSubjects, type ScanSubject } from "@/lib/scan-subjects"
 
 const anthropic = new Anthropic()
 
-export interface ScanSubject {
-  type: "natural_person" | "legal_entity" | "both"
-  fullName: string
-  dob?: string
-  city?: string
-  address?: string
-  company?: string
-  kvkNummer?: string
-  role?: string
-  sector?: string
-  loanAmount?: string
-  coApplicant?: string
-  /**
-   * De achternaam zoals de aanvrager hem zelf heeft ingevuld, los van de
-   * voornaam. De registers matchen op de EXACTE achternaam, dus die willen we
-   * niet terugraden uit de samengevoegde naam — een misser daar levert stil
-   * "geen registratie" op bij iemand die er wél in staat.
-   */
-  surname?: string
-}
+// Who is checked and how the subjects of an aanvraag are derived lives in
+// lib/scan-subjects.ts. Exported from here as before.
+export { cleanSubject, deriveSubjects }
+export type { ScanSubject }
+
 
 export interface SubjectResult {
   subjectName: string
@@ -340,9 +327,14 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
     subject.type === "natural_person" && subject.dob
       ? checkCuratele({ ...naamVoorRegisters, geboortedatum: subject.dob })
       : Promise.resolve(null),
+    // The insolvency register knows persons and companies. A company is searched
+    // on its KvK number, or on its name when the number is missing (2026-12-09;
+    // before that a company never went through this register).
     subject.type === "natural_person" && subject.dob
       ? checkInsolventie({ ...naamVoorRegisters, geboortedatum: subject.dob })
-      : Promise.resolve(null),
+      : subject.type === "legal_entity"
+        ? checkInsolventieBedrijf({ kvkNummer: subject.kvkNummer, naam: subject.company || subject.fullName })
+        : Promise.resolve(null),
   ])
 
   const messages: Anthropic.MessageParam[] = [{
@@ -352,7 +344,8 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
       screeningPromptBlock(screening) +
       // Only a natural person can be onder curatele; for a company the block
       // would only invite the model to invent a non-applicable gap.
-      (subject.type === "natural_person" ? ccbrPromptBlock(curatele) + cirPromptBlock(insolventie) : ""),
+      (subject.type === "natural_person" ? ccbrPromptBlock(curatele) + cirPromptBlock(insolventie) : "") +
+      (subject.type === "legal_entity" ? cirPromptBlock(insolventie) : ""),
   }]
 
   let finalText = ""
@@ -377,6 +370,15 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
 
     if (response.stop_reason === "end_turn") break
 
+    // A long turn with the web search tool can be paused by the API. The paused
+    // answer goes back exactly as it came and the API goes on with the same
+    // turn. Until 2026-12-09 the loop stopped here, the text was half a JSON and
+    // the scan of this subject failed.
+    if (response.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: response.content })
+      continue
+    }
+
     if (response.stop_reason === "tool_use") {
       messages.push({ role: "assistant", content: response.content })
       messages.push({ role: "user", content: [{ type: "text", text: "Continue." }] })
@@ -391,10 +393,16 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
   const scanResult = extractJson(finalText)
   if (!scanResult) throw new Error("Model did not return valid JSON")
 
+  // The stop signal of a register hit is set here, in code, and not left to the
+  // model: a sanctions hit confirmed on the date of birth, a running curatele
+  // and a running bankruptcy (lib/register-oordeel.ts). The model can still set
+  // the signal for what it found on the web; it cannot take this one away.
+  const metStops = pasStopsToe(scanResult, registerStops(subject, { sancties: screening, curatele, insolventie }))
+
   // Record WHETHER a deterministic screening backed this scan, so the report can
   // state it and the reader is not left guessing which Tier 5 was performed.
   return {
-    ...scanResult,
+    ...metStops,
     insolventieCheck: insolventie
       ? {
           performed: true,
@@ -402,6 +410,9 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
           publicaties: insolventie.publicaties.length,
           actieveInsolventie: insolventie.actieveInsolventie,
           details: insolventie.publicaties,
+          // A company without a KvK number is searched on its name, which can hit another company.
+          opNaam: insolventie.query.op === "naam",
+          nietGelezen: insolventie.nietGelezen ?? 0,
         }
       : { performed: false },
     curateleCheck: curatele
@@ -420,6 +431,9 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
           candidates: screening.candidates.length,
           hasSanctionTopic: screening.hasSanctionTopic,
           hasPepTopic: screening.hasPepTopic,
+          hasRcaTopic: screening.hasRcaTopic,
+          hasWantedTopic: screening.hasWantedTopic,
+          hasRegulatoryTopic: screening.hasRegulatoryTopic,
         }
       : { performed: false },
   }
@@ -438,54 +452,6 @@ function mapScanError(err: unknown): string {
     return "Anthropic API is tijdelijk overbelast. Probeer het over enkele minuten opnieuw."
   }
   return msg
-}
-
-/** Firestore rejects `undefined`; drop those keys before persisting a subject. */
-export function cleanSubject(subject: ScanSubject): ScanSubject {
-  const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(subject)) {
-    if (value !== undefined) out[key] = value
-  }
-  return out as unknown as ScanSubject
-}
-
-/**
- * Build the list of subjects to scan from an aanvraag. Each subject gets its OWN
- * full check with a type-appropriate search scope:
- *  - particulier: the applicant + each co-applicant, as separate natural persons.
- *  - bedrijf: the company (legal entity) + each representative as a natural person.
- */
-export function deriveSubjects(data: Record<string, unknown>): ScanSubject[] {
-  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined)
-  const naam = str(data.naam)
-  const medeNaam = str(data.medeNaam)
-  // Het portaal bewaart voor- en achternaam apart; gebruik die in plaats van de
-  // samengevoegde naam waar dat kan.
-  const achternaam = str(data.achternaam)
-  const medeAchternaam = str(data.medeAchternaam)
-  const bedrijfsnaam = str(data.bedrijfsnaam)
-  const adres = str(data.adres)
-  const loanAmount = str(data.leningBedrag)
-  const isCompany = str(data.aanvragerType) !== "Particulier" && !!bedrijfsnaam
-
-  const subjects: ScanSubject[] = []
-  if (isCompany) {
-    subjects.push({
-      type: "legal_entity",
-      fullName: bedrijfsnaam!,
-      company: bedrijfsnaam,
-      kvkNummer: str(data.kvkNummer),
-      address: adres,
-      sector: "vastgoed",
-      loanAmount,
-    })
-    if (naam) subjects.push({ type: "natural_person", fullName: naam, surname: achternaam, dob: str(data.geboortedatum), company: bedrijfsnaam, role: "vertegenwoordiger / DGA", loanAmount })
-    if (medeNaam) subjects.push({ type: "natural_person", fullName: medeNaam, surname: medeAchternaam, dob: str(data.medeGeboortedatum), company: bedrijfsnaam, role: "medevertegenwoordiger", loanAmount })
-  } else {
-    if (naam) subjects.push({ type: "natural_person", fullName: naam, surname: achternaam, dob: str(data.geboortedatum), loanAmount })
-    if (medeNaam) subjects.push({ type: "natural_person", fullName: medeNaam, surname: medeAchternaam, dob: str(data.medeGeboortedatum), loanAmount })
-  }
-  return subjects.map(cleanSubject)
 }
 
 async function mirrorToAanvraag(aanvraagId: string, fields: Record<string, unknown>): Promise<void> {

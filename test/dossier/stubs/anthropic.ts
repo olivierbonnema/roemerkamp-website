@@ -12,6 +12,8 @@ export interface Call {
   bijlageBytes: number
   cache: boolean
   opts: any
+  // Who spoke in the messages that were sent, in order ("user", "assistant").
+  rollen: string[]
 }
 
 const standaard = () => ({ content: [{ type: "text", text: "{}" }], stop_reason: "end_turn" })
@@ -53,6 +55,7 @@ export default class Anthropic {
         bijlageBytes: bij ? Buffer.from(bij.source.data, "base64").length : 0,
         cache: Array.isArray(params.system) && params.system.some((x: any) => x.cache_control?.type === "ephemeral"),
         opts,
+        rollen: Array.isArray(params.messages) ? params.messages.map((m: any) => String(m.role)) : [],
       }
       sdk.calls.push(call)
       const r = sdk.antwoord(params.model, call.prompt, call)
