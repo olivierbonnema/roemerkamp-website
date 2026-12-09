@@ -27,6 +27,7 @@ import { akteOmschrijvingen, isAkteVanLevering } from "@/lib/akte-omschrijving"
 import { isHypotheekinformatie, leesHypotheekinformatie } from "@/lib/kadaster-hypotheek"
 import { gevuld, leesStuk, schoonVelden, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
 import { STUKSOORT, toonLijst, toonWaarde, type Veldwaarde } from "@/lib/stuksoorten"
+import { herkenStuk } from "@/lib/stuk-herkennen"
 
 export const STUKKEN = "stukken"
 export const MAX_STUKKEN = 60
@@ -39,6 +40,31 @@ const OPGEVEN_NA = 3
 
 // "regel": cut out of the text by a fixed rule, without the model (lib/akte-omschrijving.ts).
 export type Leeswijze = "tekst" | "scan" | "afbeelding" | "naam" | "regel"
+
+// What was measured when the file was opened: what kind of file it is, how
+// much text it holds and how many pages. A pdf with (next to) no text is a
+// scan. Kept with every document that is opened, read or not, so the office
+// can count which share of the documents rules can work on at all
+// (lib/stukken-meting.ts). Nothing of the content is in here.
+export interface StukMeting {
+  vorm: Leessoort
+  tekens: number
+  paginas?: number
+}
+
+// Which kind of document it is, apart from `soort`, which says what it was
+// READ as. "regel": by the rules on its text (lib/stuk-herkennen.ts). "naam":
+// by its file name alone, a weak sign. "hand": a colleague set it in the
+// window; that stays when the dossier is read again. An empty `soort` by hand
+// means: a colleague looked and it is none of the kinds.
+export interface StukHerkend {
+  soort: string
+  wijze: "regel" | "naam" | "hand"
+  score?: number
+  treffers?: string[]
+  door?: string
+  op?: number
+}
 
 /** One document as it is kept with the aanvraag. */
 export interface StukRecord {
@@ -60,6 +86,9 @@ export interface StukRecord {
   reden?: NietGelezenReden
   uitleg?: string
   gelezenOp: number
+  // Read or not: what was measured and which kind it is (see above).
+  meting?: StukMeting
+  herkend?: StukHerkend
 }
 
 export function leesRecord(id: string, d: Record<string, unknown> | undefined): StukRecord | null {
@@ -75,18 +104,21 @@ type Keuze = DossierBestand & { soort: Leessoort }
 
 // What one document is read from: its text, or the document itself when it
 // has none. `reden` when it cannot be read at all.
-async function bronVan(buffer: Buffer, file: Keuze): Promise<{ bron: Bron; wijze: Leeswijze } | { reden: NietGelezenReden }> {
+async function bronVan(buffer: Buffer, file: Keuze): Promise<({ bron: Bron; wijze: Leeswijze } | { reden: NietGelezenReden }) & { meting?: StukMeting }> {
+  const tekens = (t: string) => t.replace(/\s/g, "").length
   if (file.soort === "afbeelding") {
-    if (buffer.length > MAX_AFBEELDING_BYTES) return { reden: "te_groot" }
-    return { bron: { naam: file.name, bijlage: { soort: "afbeelding", mediaType: afbeeldingType(file.name), data: buffer } }, wijze: "afbeelding" }
+    const meting: StukMeting = { vorm: "afbeelding", tekens: 0 }
+    if (buffer.length > MAX_AFBEELDING_BYTES) return { reden: "te_groot", meting }
+    return { bron: { naam: file.name, bijlage: { soort: "afbeelding", mediaType: afbeeldingType(file.name), data: buffer } }, wijze: "afbeelding", meting }
   }
   if (file.soort === "pdf") {
     const uit = await pdfTekst(buffer)
     if (!uit.ok) return { reden: "fout" }
-    if (uit.tekst.replace(/\s/g, "").length >= MIN_TEKENS_TEKST) return { bron: { naam: file.name, tekst: uit.tekst }, wijze: "tekst" }
+    const meting: StukMeting = { vorm: "pdf", tekens: tekens(uit.tekst), paginas: uit.paginas }
+    if (meting.tekens >= MIN_TEKENS_TEKST) return { bron: { naam: file.name, tekst: uit.tekst }, wijze: "tekst", meting }
     // A scan: pictures of pages. The model looks at the pages themselves.
-    if (buffer.length > MAX_SCAN_BYTES || uit.paginas > MAX_SCAN_PAGINAS) return { reden: "te_groot" }
-    return { bron: { naam: file.name, bijlage: { soort: "pdf", mediaType: "application/pdf", data: buffer } }, wijze: "scan" }
+    if (buffer.length > MAX_SCAN_BYTES || uit.paginas > MAX_SCAN_PAGINAS) return { reden: "te_groot", meting }
+    return { bron: { naam: file.name, bijlage: { soort: "pdf", mediaType: "application/pdf", data: buffer } }, wijze: "scan", meting }
   }
   let tekst = ""
   if (file.soort === "docx") {
@@ -95,7 +127,8 @@ async function bronVan(buffer: Buffer, file: Keuze): Promise<{ bron: Bron; wijze
   } else {
     tekst = buffer.toString("utf-8")
   }
-  return tekst.trim() ? { bron: { naam: file.name, tekst }, wijze: "tekst" } : { reden: "fout" }
+  const meting: StukMeting = { vorm: file.soort, tekens: tekens(tekst) }
+  return tekst.trim() ? { bron: { naam: file.name, tekst }, wijze: "tekst", meting } : { reden: "fout", meting }
 }
 
 export interface Lezer {
@@ -103,6 +136,9 @@ export interface Lezer {
   haal: (itemId: string) => Promise<Buffer>
   lees?: (bron: Bron) => Promise<StukUitkomst>
   nu?: () => number
+  // Never ask the model in this run, also when reading with the model is
+  // switched on: a run that only measures and recognises (Beheer > Instellingen).
+  zonderAi?: boolean
 }
 
 /**
@@ -111,8 +147,11 @@ export interface Lezer {
  */
 export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ record: StukRecord; stop?: string; aiFout?: boolean }> {
   const nu = lezer.nu ?? Date.now
+  // `extra`: what was measured and which kind it is. Filled as soon as the
+  // file is open and kept with whatever the record becomes.
+  let extra: Pick<StukRecord, "meting" | "herkend"> = {}
   const basis = { itemId: file.id, naam: file.name, grootte: file.size, versie: STUK_VERSIE }
-  const niet = (reden: NietGelezenReden, uitleg = NIET_GELEZEN_TEKST[reden]): StukRecord => ({ ...basis, status: "niet_gelezen", reden, uitleg, gelezenOp: nu() })
+  const niet = (reden: NietGelezenReden, uitleg = NIET_GELEZEN_TEKST[reden]): StukRecord => ({ ...basis, status: "niet_gelezen", reden, uitleg, gelezenOp: nu(), ...extra })
 
   const bekend = soortUitNaam(file.name)
   // Known by its name and nothing to read: a map, or the summary of the
@@ -127,6 +166,17 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
     console.error("[dossier-uitlezen] a document could not be opened:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
     return { record: niet("fout") }
   }
+  // The first layer (lib/stuk-herkennen.ts): which kind of document is it, by
+  // rules on its text, without the model. A file the portal named itself is
+  // known by that name. A scan or a photo has only its name to go on.
+  {
+    const tekst = "bron" in bron && "tekst" in bron.bron ? bron.bron.tekst : ""
+    const gevonden = bekend ? { soort: bekend, wijze: "naam" as const, score: 0, treffers: [] } : herkenStuk(tekst, file.name)
+    extra = {
+      ...(bron.meting ? { meting: bron.meting } : {}),
+      ...(gevonden ? { herkend: { soort: gevonden.soort, wijze: gevonden.wijze, ...(gevonden.score ? { score: gevonden.score } : {}), ...(gevonden.treffers.length ? { treffers: gevonden.treffers } : {}) } } : {}),
+    }
+  }
   if ("reden" in bron) return { record: niet(bron.reden) }
   // A deed of transfer with text: the description of the registergoed is cut
   // out by rule. No model, nothing to pay, and the same answer every time.
@@ -136,7 +186,7 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
     // Only when the rule is sure of every item. A deed with an unusual shape goes to the model.
     if (items.length > 0 && items.every((x) => x.zeker)) {
       const velden = schoonVelden(STUKSOORT.akte_levering, { property_descriptions: items.map((x) => ({ description: x.tekst, cadastral_designation: x.aanduiding })) })
-      return { record: { ...basis, status: "gelezen", soort: "akte_levering", zekerheid: 1, velden, wijze: "regel", gelezenOp: nu() } }
+      return { record: { ...basis, status: "gelezen", soort: "akte_levering", zekerheid: 1, velden, wijze: "regel", gelezenOp: nu(), ...extra } }
     }
   }
   // Hypotheekinformatie of the Kadaster has a fixed shape and is read by rule
@@ -152,19 +202,19 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
         attachments: info.beslagen.map((b) => ({ claimant: b.beslaglegger, amount: b.bedrag || null, date: b.datum, deed: b.stuk })),
         reference_date: info.geleverdOp,
       })
-      return { record: { ...basis, status: "gelezen", soort: "kadaster_hypotheek", zekerheid: 1, velden, wijze: "regel", ...(info.zeker ? {} : { letOp: info.waarom }), gelezenOp: nu() } }
+      return { record: { ...basis, status: "gelezen", soort: "kadaster_hypotheek", zekerheid: 1, velden, wijze: "regel", ...(info.zeker ? {} : { letOp: info.waarom }), gelezenOp: nu(), ...extra } }
     }
   }
   // Everything else needs the model. Switched off (lib/ai-lezen.ts): the
   // document is named as not read, which is no failure, and a run after the
   // switch is on again reads it.
-  if (!aiLezenAan()) return { record: niet("ai_uit") }
+  if (lezer.zonderAi || !aiLezenAan()) return { record: niet("ai_uit") }
   const uit = await (lezer.lees ?? leesStuk)(bron.bron)
   if (!uit.ok) {
     return { record: niet("ai", uit.uitleg), stop: AI_ONBEREIKBAAR.has(uit.reden) ? uit.uitleg : undefined, aiFout: uit.reden === "fout" }
   }
   return {
-    record: { ...basis, status: "gelezen", soort: uit.soort, zekerheid: uit.zekerheid, velden: uit.velden, wijze: bron.wijze, ingekort: uit.ingekort, model: uit.model, gelezenOp: nu() },
+    record: { ...basis, status: "gelezen", soort: uit.soort, zekerheid: uit.zekerheid, velden: uit.velden, wijze: bron.wijze, ingekort: uit.ingekort, model: uit.model, gelezenOp: nu(), ...extra },
   }
 }
 
@@ -211,7 +261,7 @@ export interface Uitkomst {
  * Reads the dossier of an aanvraag and sets the status on the aanvraag. Never
  * throws: whatever goes wrong ends as a status the screen can show.
  */
-export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => number; budgetMs?: number; lees?: Lezer["lees"]; opnieuw?: boolean } = {}): Promise<Uitkomst> {
+export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => number; budgetMs?: number; lees?: Lezer["lees"]; opnieuw?: boolean; zonderAi?: boolean } = {}): Promise<Uitkomst> {
   const nu = opties.nu ?? Date.now
   const start = nu()
   const aanvraag = adminDb.collection("aanvragen").doc(aanvraagId)
@@ -266,7 +316,7 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
     // The files nothing can be done with are recorded too, so the overview
     // names them instead of leaving them out.
     const namen = new Map(keuze.lezen.map((f) => [f.name, f.id]))
-    const lezer: Lezer = { haal: (id) => downloadFile(token, id), lees: opties.lees, nu }
+    const lezer: Lezer = { haal: (id) => downloadFile(token, id), lees: opties.lees, nu, zonderAi: opties.zonderAi }
     const teLezen: Keuze[] = []
     for (const f of keuze.lezen) {
       const oud = bestaand.get(recordId(f.id))
@@ -296,6 +346,9 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
           if (aiFouten >= OPGEVEN_NA && aiGelezen === 0) { stop = uit.record.uitleg || NIET_GELEZEN_TEKST.ai; continue }
         } else if (uit.record.wijze === "tekst" || uit.record.wijze === "scan" || uit.record.wijze === "afbeelding") aiGelezen++
         af.add(file.id)
+        // The kind a colleague set by hand stays, whatever the rules say now.
+        const eerder = bestaand.get(recordId(file.id))?.herkend
+        if (eerder?.wijze === "hand") uit.record.herkend = eerder
         records.set(recordId(file.id), uit.record)
         if (uit.record.status === "gelezen") nieuwGelezen++
         // Written at once: a run that is cut off keeps what it had.

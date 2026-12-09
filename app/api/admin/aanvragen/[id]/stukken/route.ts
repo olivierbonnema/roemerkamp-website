@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebase-admin"
 import { verifyAdmin } from "@/lib/admin-auth"
-import { leesRecord, STUKKEN, type StukRecord } from "@/lib/dossier-uitlezen"
+import { leesRecord, STUKKEN, type StukHerkend, type StukRecord } from "@/lib/dossier-uitlezen"
 import { STUKSOORT } from "@/lib/stuksoorten"
 import { onderpandenVan } from "@/lib/kadaster"
+import { logActivity } from "@/lib/activity-log"
 
 // Admin-only: what "Gegevens extraheren" read of the documents of an aanvraag
 // (lib/dossier-uitlezen.ts), for the window "Gegevens uit de stukken".
@@ -12,6 +13,12 @@ import { onderpandenVan } from "@/lib/kadaster"
 //      company, the figures, the onderpand, debts and the rest; documents that
 //      were not read at the end. And the addresses of the onderpanden of the
 //      aanvraag, so the window can put the documents under their onderpand.
+//      Every record also says what was measured (text or scan, pages) and
+//      which kind the rules think it is (lib/stuk-herkennen.ts).
+// POST { stuk, soort }: a colleague sets the kind of one document by hand.
+//      `soort` is a kind of lib/stuksoorten.ts, or "" for "none of these".
+//      Only the kind is set; nothing of the document is read or changed, and
+//      the choice stays when the dossier is read again.
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await verifyAdmin(req)
@@ -45,4 +52,29 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 function plek(r: StukRecord): number {
   if (r.status !== "gelezen") return 1000
   return STUKSOORT[r.soort || ""]?.volgorde ?? 90
+}
+
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const admin = await verifyAdmin(req)
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const { id } = await params
+  let body: { stuk?: unknown; soort?: unknown } = {}
+  try { body = await req.json() } catch { return NextResponse.json({ error: "Ongeldig verzoek." }, { status: 400 }) }
+  const stuk = typeof body.stuk === "string" ? body.stuk : ""
+  const soort = typeof body.soort === "string" ? body.soort : null
+  if (!stuk || stuk.includes("/") || soort === null || (soort !== "" && !STUKSOORT[soort])) {
+    return NextResponse.json({ error: "Kies een soort uit de lijst." }, { status: 400 })
+  }
+  try {
+    const ref = adminDb.collection("aanvragen").doc(id).collection(STUKKEN).doc(stuk)
+    const snap = await ref.get()
+    if (!snap.exists) return NextResponse.json({ error: "Dit stuk staat niet meer in het dossier." }, { status: 404 })
+    const herkend: StukHerkend = { soort, wijze: "hand", door: admin.email || admin.uid, op: Date.now() }
+    await ref.update({ herkend })
+    await logActivity({ action: "stuk_soort_gezet", userId: admin.uid, userEmail: admin.email || "", targetId: id, targetType: "aanvraag", details: { soort: soort || "geen" } })
+    return NextResponse.json({ ok: true, herkend })
+  } catch (err) {
+    console.error("[admin/stukken] setting the kind failed:", err instanceof Error ? err.message : "unknown")
+    return NextResponse.json({ error: "De soort bewaren is niet gelukt." }, { status: 500 })
+  }
 }

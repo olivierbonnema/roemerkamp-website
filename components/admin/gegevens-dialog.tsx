@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
-import type { StukRecord } from "@/lib/dossier-uitlezen"
+import type { StukHerkend, StukRecord } from "@/lib/dossier-uitlezen"
 import { DISCLAIMER, overzicht, perOnderpand, type StukBlok } from "@/lib/stukken-weergave"
+import { STUKSOORT, STUKSOORTEN } from "@/lib/stuksoorten"
+import { soortVan, vormVan } from "@/lib/stukken-meting"
 
 // Beheer > Aanvragen: what "Gegevens extraheren" read of the documents of an
 // aanvraag, per document. Route: /api/admin/aanvragen/[id]/stukken. How the
@@ -18,6 +20,12 @@ import { DISCLAIMER, overzicht, perOnderpand, type StukBlok } from "@/lib/stukke
 // is new or changed, is started from the checklist of the aanvraag (Stukken,
 // components/admin/checklijst-dialog.tsx). This window is opened from there
 // too and lies on top of it.
+//
+// "Stukken in het dossier" (Olivier, 2026-12-09, the first layer of the
+// assessment, wiki: Tech/Beoordeling Aanvraag): every document of the dossier
+// with the kind the rules think it is (lib/stuk-herkennen.ts), whether it has
+// text or is a scan, and for a document that was not read a list to set the
+// kind by hand. Setting it changes only that: nothing is read or sent.
 //
 // Several onderpanden (Olivier, 2026-12-08): the documents that are about an
 // onderpand stand under that onderpand, the rest after them
@@ -36,6 +44,10 @@ interface Antwoord {
 // How often the window looks whether a run it follows is done, and for how long.
 const KIJK_MS = 4000
 const KIJK_MAX = 100
+
+// The kinds a colleague can choose from, by name. Not the files the portal makes itself.
+const KEUZES = STUKSOORTEN.filter((x) => !["application_summary", "privacy_policy", "other"].includes(x.sleutel)).sort((a, b) => a.naam.localeCompare(b.naam, "nl"))
+const kort = (email: string) => email.split("@")[0]
 
 const datumTijd = (ms: number) => new Date(ms).toLocaleString("nl-NL", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })
 
@@ -71,6 +83,8 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
   const [bezig, setBezig] = useState(false)
   // A run is on its way: started from this window, or found running when it opened.
   const [leest, setLeest] = useState(false)
+  // The document whose kind is being saved.
+  const [zet, setZet] = useState("")
   const weg = useRef(false)
 
   const haal = useCallback(async (): Promise<Antwoord | null> => {
@@ -133,6 +147,31 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
     }
   }
 
+  // A colleague sets the kind of one document. Only the kind: nothing is read.
+  async function zetSoort(stuk: string, soort: string) {
+    setZet(stuk)
+    setFout("")
+    try {
+      const token = await auth.currentUser?.getIdToken()
+      const res = await fetch(`/api/admin/aanvragen/${aanvraagId}/stukken`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ stuk, soort }),
+      })
+      let body: Record<string, unknown> = {}
+      try { body = await res.json() } catch { /* handled below */ }
+      if (weg.current) return
+      if (res.ok && body.herkend) {
+        const herkend = body.herkend as StukHerkend
+        setData((d) => d && { ...d, stukken: d.stukken.map((r) => (r.itemId === stuk ? { ...r, herkend } : r)) })
+      } else setFout(typeof body.error === "string" ? body.error : "De soort bewaren is niet gelukt.")
+    } catch {
+      if (!weg.current) setFout("De soort bewaren is niet gelukt.")
+    } finally {
+      if (!weg.current) setZet("")
+    }
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
     window.addEventListener("keydown", onKey)
@@ -141,6 +180,10 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
 
   const o = data ? overzicht(data.stukken) : null
   const groepen = data && o ? perOnderpand(data.stukken, o, Array.isArray(data.onderpanden) ? data.onderpanden : []) : null
+  // Every document of the dossier with its kind and its form. Not what the portal put there itself.
+  const lijst = data ? data.stukken.filter((r) => !["application_summary", "privacy_policy"].includes(soortVan(r).soort)).map((r) => ({ r, ...soortVan(r), vorm: vormVan(r) })) : []
+  const metSoort = lijst.filter((x) => x.bekend !== "onbekend" && x.soort).length
+  const zonderTekst = lijst.filter((x) => x.vorm === "scan" || x.vorm === "foto").length
 
   // The same overview as a pdf, made in the browser like the pdf of a check.
   async function download() {
@@ -190,6 +233,54 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
                   ? "Er zijn nog geen gegevens uit de stukken gelezen."
                   : `${o.blokken.length} ${o.blokken.length === 1 ? "stuk" : "stukken"} met gegevens.`}
               </p>
+              {lijst.length > 0 && (
+                <section data-stukken-lijst className="border border-gray-200 rounded-xl bg-white overflow-hidden">
+                  <div className="px-5 py-3 border-b border-gray-100">
+                    <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F]">Stukken in het dossier</h4>
+                    <p data-stukken-telling className="text-[13px] font-sans text-gray-500 mt-0.5">
+                      {lijst.length} {lijst.length === 1 ? "stuk" : "stukken"}: van {metSoort} is de soort bekend, van {lijst.length - metSoort} niet. {zonderTekst === 0 ? "Geen scans of foto's." : `${zonderTekst} ${zonderTekst === 1 ? "is een scan of foto" : "zijn een scan of foto"}; daar kan een regel niets uit lezen.`}
+                    </p>
+                    {o.aiUit.length > 0 && (
+                      <p data-ai-uit className="text-xs font-sans text-gray-500 mt-1">Het lezen door de AI staat uit. Het portaal herkent de soort met vaste regels en leest zelf alleen de akte van levering en de hypotheekinformatie van het Kadaster. Klopt een soort niet, kies dan de juiste.</p>
+                    )}
+                  </div>
+                  <ul>
+                    {lijst.map(({ r, soort, bekend, vorm }) => (
+                      <li key={r.itemId} data-stuk-rij data-bekend={bekend} data-vorm={vorm} className="px-5 py-2.5 border-t border-gray-100 first:border-t-0 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                        <div className="min-w-0 flex-1 basis-44">
+                          <p className="text-[13px] font-sans text-gray-900 break-words">{r.naam}</p>
+                          <p className="text-xs font-sans text-gray-400">
+                            {bekend === "gelezen" ? "gelezen"
+                              : bekend === "regel" ? "herkend door een regel"
+                              : bekend === "naam" ? "volgens de bestandsnaam"
+                              : bekend === "hand" ? `gezet door ${kort(r.herkend?.door || "een collega")}`
+                              : "niet herkend"}
+                          </p>
+                        </div>
+                        <span className="text-xs font-sans text-gray-500 w-28 shrink-0">
+                          {vorm === "tekst" ? "Tekst" : vorm === "scan" ? "Scan" : vorm === "foto" ? "Foto" : ""}
+                          {r.meting?.paginas ? `, ${r.meting.paginas} ${r.meting.paginas === 1 ? "pagina" : "pagina's"}` : ""}
+                        </span>
+                        {bekend === "gelezen" ? (
+                          <span className="text-[13px] font-sans text-gray-900 w-56 shrink-0">{STUKSOORT[soort]?.naam || soort}</span>
+                        ) : (
+                          <select
+                            aria-label={`Soort van ${r.naam}`}
+                            data-stuk-soort
+                            value={soort}
+                            disabled={zet !== ""}
+                            onChange={(e) => zetSoort(r.itemId, e.target.value)}
+                            className="w-56 shrink-0 border border-gray-200 rounded-lg px-2 py-1.5 text-[13px] font-sans bg-white focus:outline-none focus:border-[#1E3A5F] disabled:opacity-50"
+                          >
+                            <option value="">Onbekend of geen van deze</option>
+                            {KEUZES.map((k) => <option key={k.sleutel} value={k.sleutel}>{k.naam}</option>)}
+                          </select>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               {data.over > 0 && (
                 <p data-gegevens-over className="text-sm font-sans text-amber-700">
                   {data.over === 1 ? "Eén stuk is" : `${data.over} stukken zijn`} nog niet aan de beurt gekomen. Kies in de checklijst bij Stukken opnieuw voor lezen om verder te gaan. Wat al gelezen is, wordt niet opnieuw gelezen.
@@ -211,15 +302,6 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
                   <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F] mb-1.5">Herkend, zonder gegevens om te lezen</h4>
                   <ul className="text-[13px] font-sans text-gray-700 space-y-1">
                     {o.herkend.map((h) => <li key={h.naam} className="break-words">{h.naam} <span className="text-gray-400">({h.soort})</span></li>)}
-                  </ul>
-                </section>
-              )}
-              {o.aiUit.length > 0 && (
-                <section data-ai-uit className="border border-gray-200 rounded-xl bg-white px-5 py-4">
-                  <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F] mb-1.5">Niet gelezen, want het lezen door de AI staat uit</h4>
-                  <p className="text-[13px] font-sans text-gray-600 mb-1.5">Zonder AI leest het portaal de akte van levering en de hypotheekinformatie van het Kadaster. Deze stukken hebben de AI nodig.</p>
-                  <ul className="text-[13px] font-sans text-gray-700 space-y-1">
-                    {o.aiUit.map((naam) => <li key={naam} className="break-words">{naam}</li>)}
                   </ul>
                 </section>
               )}

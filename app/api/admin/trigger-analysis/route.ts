@@ -6,13 +6,15 @@ import { werkBij } from "@/lib/checks/server"
 
 // "Gegevens extraheren" on an aanvraag in Beheer.
 //
-// POST { aanvraagId, opnieuw? }
+// POST { aanvraagId, opnieuw?, zonderAi? }
 //   Reads every document in the dossier folder and keeps what it says with the
 //   aanvraag (lib/dossier-uitlezen.ts). The answer comes at once; the reading
 //   goes on after it, and the screen follows `analysisStatus` on the aanvraag:
 //   analyzing, then data_ready or error.
 //   `opnieuw`: read every document again, also the ones that were read before
 //   and have not changed.
+//   `zonderAi`: never ask the model in this run, also when reading with the
+//   model is switched on. For the run that only measures and recognises.
 //   When the reading is done the checklist of the aanvraag (lib/checks) is
 //   brought up to date with it: the rules only, nothing is asked or paid.
 //
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest) {
   // after() keeps the function alive once the answer is sent. leesDossierUit
   // never throws and always ends with a status on the aanvraag.
   after(async () => {
-    await leesDossierUit(aanvraagId, { opnieuw: body.opnieuw === true })
+    await leesDossierUit(aanvraagId, { opnieuw: body.opnieuw === true, zonderAi: body.zonderAi === true })
     // The checklist rests on what was read. Bringing it up to date here means
     // the list and the card show it without anybody opening the window. A
     // failure is not a failure of the reading.
