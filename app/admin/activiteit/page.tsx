@@ -53,6 +53,10 @@ const ACTION_LABELS: Record<string, string> = {
   kadaster_gekoppeld: "Ingelogd bij het Kadaster",
   kadaster_product_gekocht: "Product van het Kadaster opgevraagd",
   kadaster_product_geopend: "Product van het Kadaster geopend",
+  checklijst_registers: "Registers geraadpleegd voor de checklijst",
+  checklijst_beoordeeld: "Punt van de checklijst beoordeeld",
+  checklijst_afgetekend: "Waarschuwing van de checklijst afgetekend",
+  stuk_soort_gezet: "Soort van een stuk gezet",
 }
 
 export default function ActiviteitPage() {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { LEGAL_NAME } from "@/lib/company"
+import { StukkenMeting } from "@/components/admin/stukken-meting"
 
 export default function InstellingenPage() {
   const { user } = useAuth()
@@ -153,6 +154,9 @@ export default function InstellingenPage() {
           </div>
         </div>
       </div>
+
+      {/* The measurement over the documents of all dossiers: its own block, nothing of it is saved with the settings above. */}
+      <StukkenMeting />
     </div>
   )
 }

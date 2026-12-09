@@ -19,6 +19,9 @@
 //      for) again.
 //   5. Whatever goes wrong ends as a status the screen can show; nothing hangs.
 //   6. Nothing here depends on the service on Railway any more.
+//   7. Every document that is opened is measured (text or scan, pages) and
+//      gets the kind the rules give it, read or not; a kind a colleague set by
+//      hand stays; a run that only measures never asks the model.
 import "../concepten/harness/setup"
 import { fakeDb } from "../concepten/harness/fake-firestore"
 import { fakeDrive } from "../concepten/harness/fake-graph"
@@ -31,7 +34,9 @@ import { instructie, leesStuk, schoonVelden, soortUitNaam, gevuld, MAX_TEKENS_ST
 import { leesDossierUit, stukAlsTekst, type StukRecord } from "../../lib/dossier-uitlezen"
 import { overzicht, stukBlok } from "../../lib/stukken-weergave"
 import { POST as trigger } from "../../app/api/admin/trigger-analysis/route"
-import { GET as stukkenRoute } from "../../app/api/admin/aanvragen/[id]/stukken/route"
+import { GET as stukkenRoute, POST as zetSoort } from "../../app/api/admin/aanvragen/[id]/stukken/route"
+import { GET as metingRoute } from "../../app/api/admin/stukken-meting/route"
+import { telStukken } from "../../lib/stukken-meting"
 import { DELETE as verwijder } from "../../app/api/admin/aanvragen/[id]/route"
 
 let fails = 0
@@ -407,6 +412,63 @@ async function main() {
   ok("a database that fails does not throw", !r.ok)
   r = await leesDossierUit("bestaat-niet")
   ok("an aanvraag that is gone does not throw and creates nothing", !r.ok && fakeDb.read("aanvragen", "bestaat-niet") === undefined)
+
+  /* ---------- measuring and recognising without the model ---------- */
+  {
+    const JAARREKENING = "PDF:Jaarrekening 2025 Voorbeeld Vastgoed B.V. te Voorbeeldstad. Samenstellingsverklaring. Balans per 31 december 2025. Winst-en-verliesrekening over 2025. Vaste activa. Vlottende activa. Eigen vermogen. Kortlopende schulden."
+    const eigen = (): Bestand[] => [
+      { id: "g1", name: "stuk 1.pdf", inhoud: JAARREKENING },
+      { id: "g2", name: "Taxatierapport Kerklaan 5.pdf", inhoud: "SCAN" },
+      { id: "g3", name: "brief.pdf", inhoud: "PDF:Geachte heer Jansen, hierbij ontvangt u de gevraagde stukken. Met vriendelijke groet, het kantoor." },
+      { id: "g4", name: "foto.jpg", inhoud: "jpeg-bytes" },
+      { id: "g5", name: "aanvraag-samenvatting.txt", inhoud: "Naam: Jan Jansen" },
+    ]
+    const soort = async (token: string, body: unknown, id = "a1") => {
+      const res = await zetSoort(new Request(`https://x.test/api/admin/aanvragen/${id}/stukken`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }) as never, { params: Promise.resolve({ id }) })
+      return { status: res.status, json: (await res.json()) as Record<string, any> }
+    }
+    const meting = async (token = "tok-admin") => {
+      const res = await metingRoute(new Request("https://x.test/api/admin/stukken-meting", { headers: { Authorization: `Bearer ${token}` } }) as never)
+      return { status: res.status, json: (await res.json()) as Record<string, any>, tekst: "" }
+    }
+    process.env.AI_STUKKEN_LEZEN = "uit"
+    await seed(); map = eigen()
+    await leesDossierUit("a1")
+    eq("with the model off nothing is sent to it", sdk.calls.length, 0)
+    eq("a document with text is measured and recognised by the rules, and stays not read", [record("g1")?.status, record("g1")?.reden, record("g1")?.herkend?.soort, record("g1")?.herkend?.wijze, record("g1")?.meting?.vorm, (record("g1")?.meting?.tekens || 0) > 100, record("g1")?.meting?.paginas], ["niet_gelezen", "ai_uit", "annual_accounts", "regel", "pdf", true, 1])
+    ok("what it was recognised by is kept as fixed phrases, never a name of the document", (record("g1")?.herkend?.treffers || []).includes("jaarrekening") && !JSON.stringify(record("g1")?.herkend).includes("voorbeeld vastgoed"), JSON.stringify(record("g1")?.herkend))
+    eq("a scan has only its file name to go on, and says so", [record("g2")?.herkend?.soort, record("g2")?.herkend?.wijze, record("g2")?.meting?.vorm, record("g2")?.meting?.tekens, record("g2")?.meting?.paginas], ["property_appraisal", "naam", "pdf", 0, 3])
+    eq("a letter is no kind: not recognised, but measured", [record("g3")?.herkend, record("g3")?.meting?.vorm, (record("g3")?.meting?.tekens || 0) > 40], [undefined, "pdf", true])
+    eq("a photo is measured as a photo", [record("g4")?.meting?.vorm, record("g4")?.herkend], ["afbeelding", undefined])
+
+    eq("a partner cannot set a kind", (await soort("tok-A", { stuk: "g3", soort: "rental_agreement" })).status, 401)
+    eq("a kind that does not exist is refused", [(await soort("tok-admin", { stuk: "g3", soort: "iets" })).status, (await soort("tok-admin", { stuk: "g3" })).status, (await soort("tok-admin", { stuk: "a/b", soort: "" })).status], [400, 400, 400])
+    eq("a document that is not in the dossier is a 404", (await soort("tok-admin", { stuk: "bestaat-niet", soort: "rental_agreement" })).status, 404)
+    const gezet = await soort("tok-admin", { stuk: "g3", soort: "rental_agreement" })
+    eq("a colleague sets the kind of a document by hand, with a name", [gezet.status, record("g3")?.herkend?.soort, record("g3")?.herkend?.wijze, record("g3")?.herkend?.door, record("g3")?.status], [200, "rental_agreement", "hand", "beheer@beheer.test", "niet_gelezen"])
+    ok("setting a kind is in the log, without the name of the document", activity.some((a) => a.action === "stuk_soort_gezet" && a.targetId === "a1") && !JSON.stringify(activity).includes("brief"))
+    await soort("tok-admin", { stuk: "g2", soort: "" })
+    await leesDossierUit("a1")
+    eq("a kind set by hand stays when the dossier is read again, also 'none of these'", [record("g3")?.herkend?.soort, record("g3")?.herkend?.wijze, record("g2")?.herkend?.soort, record("g2")?.herkend?.wijze, record("g1")?.herkend?.wijze], ["rental_agreement", "hand", "", "hand", "regel"])
+
+    const m = telStukken(records())
+    eq("the measurement counts form and kind; the portal's own summary is left out", [m.stukken, m.vorm, m.bekend, m.onbekend], [4, { tekst: 2, scan: 1, foto: 1, onbekend: 0 }, { gelezen: 0, regel: 1, naam: 0, hand: 2, onbekend: 1 }, { metTekst: 0, zonderTekst: 2 }])
+    eq("per kind: how many, and how many of those have no text; most first, then by name", m.perSoort.map((x) => [x.naam, x.aantal, x.zonderTekst]), [["Huurovereenkomst", 1, 0], ["Jaarrekening", 1, 0]])
+    eq("the measurement is for the office only", (await meting("tok-A")).status, 401)
+    const mr = await meting()
+    eq("the route gives the same counts and which dossiers there are", [mr.status, mr.json.metMap, mr.json.gemeten, mr.json.meting.stukken, mr.json.dossiers], [200, 1, 1, 4, [{ id: "a1", bezig: false }]])
+    ok("no name of a document or of the aanvraag is in the measurement", !/brief|Taxatierapport|Kerklaan|Jansen|stuk 1/.test(JSON.stringify(mr.json)), JSON.stringify(mr.json).slice(0, 300))
+
+    // A run that only measures never asks the model, also when reading with the model is on.
+    process.env.AI_STUKKEN_LEZEN = "aan"
+    await seed(); map = eigen()
+    sdk.calls = []
+    eq("a run that only measures can be started", (await start("tok-admin", { aanvraagId: "a1", zonderAi: true })).status, 200)
+    await runAfter()
+    eq("it asks the model nothing and still measures and recognises", [sdk.calls.length, record("g1")?.herkend?.soort, record("g1")?.status, aanvraag().analysisStatus], [0, "annual_accounts", "niet_gelezen", "data_ready"])
+    await leesDossierUit("a1")
+    ok("an ordinary run after it reads those documents with the model", sdk.calls.length > 0 && record("g1")?.status === "gelezen" && record("g1")?.herkend?.soort === "annual_accounts" && record("g1")?.meting?.vorm === "pdf", `${sdk.calls.length} ${record("g1")?.status}`)
+  }
 
   /* ---------- deleting the aanvraag ---------- */
   await seed()

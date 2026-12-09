@@ -52,6 +52,7 @@ export type ActivityAction =
   | "checklijst_registers"
   | "checklijst_beoordeeld"
   | "checklijst_afgetekend"
+  | "stuk_soort_gezet"
 
 export interface LogEntry {
   action: ActivityAction
