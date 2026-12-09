@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState, useRef } from "react"
+import { sanctieUitkomst } from "@/lib/register-tekst"
 import { auth } from "@/lib/firebase"
 import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type SubjectResult } from "./scan-result-view"
 import { Plus, Trash2, Download } from "lucide-react"
@@ -70,7 +71,7 @@ const EMPTY_FORM: CheckSubject = { type: "natural_person", fullName: "" }
 interface RegisterLookup {
   queriedAt: string
   sanctions: {
-    result: { hasSanctionTopic?: boolean; hasPepTopic?: boolean; candidates?: { name: string; score: number; topics: string[]; url: string }[] } | null
+    result: { hasSanctionTopic?: boolean; hasPepTopic?: boolean; hasRcaTopic?: boolean; hasWantedTopic?: boolean; hasRegulatoryTopic?: boolean; candidates?: { name: string; score: number; topics: string[]; url: string }[] } | null
     error: string | null
   }
   curatele: {
@@ -78,7 +79,7 @@ interface RegisterLookup {
     error: string | null
   }
   insolventie: {
-    result: { publicaties?: { naam: string; soort: string; status: string; rechtbank: string; publicatienummer: string; actief: boolean | null; curatorOfBewindvoerder: string }[]; actieveInsolventie?: boolean } | null
+    result: { publicaties?: { naam: string; soort: string; status: string; rechtbank: string; publicatienummer: string; actief: boolean | null; curatorOfBewindvoerder: string; kvkNummer?: string }[]; actieveInsolventie?: boolean; nietGelezen?: number; query?: Record<string, string> } | null
     error: string | null
   }
 }
@@ -93,16 +94,11 @@ function RegisterLookupPanel({ data }: { data: RegisterLookup }) {
     rows.push({ naam: "Sanctie- en PEP-lijsten (OpenSanctions)", status: "fail", tekst: s.error })
   } else if (s.result) {
     const kandidaten = s.result.candidates || []
+    const uit = sanctieUitkomst({ ...s.result, candidates: kandidaten.length })
     rows.push({
       naam: "Sanctie- en PEP-lijsten (OpenSanctions)",
-      status: s.result.hasSanctionTopic || s.result.hasPepTopic ? "hit" : "clear",
-      tekst: s.result.hasSanctionTopic
-        ? "Treffer op een sanctielijst."
-        : s.result.hasPepTopic
-          ? "Geen sanctietreffer, wel een politiek prominent persoon."
-          : kandidaten.length
-            ? `${kandidaten.length} mogelijke naamgeno${kandidaten.length === 1 ? "ot" : "ten"}, geen sanctietreffer.`
-            : "Geen treffer.",
+      status: uit.geraakt ? "hit" : "clear",
+      tekst: `${uit.tekst.charAt(0).toUpperCase()}${uit.tekst.slice(1)}.`,
       detail: kandidaten.map((c) => `${c.name} — score ${Math.round(c.score * 100)}%${c.topics.length ? ` · ${c.topics.join(", ")}` : ""}`),
     })
   }
@@ -137,16 +133,19 @@ function RegisterLookupPanel({ data }: { data: RegisterLookup }) {
     rows.push({
       naam: "Centraal Insolventieregister",
       status: i.result.actieveInsolventie ? "hit" : "clear",
-      tekst: pubs.length
+      tekst: (pubs.length
         ? i.result.actieveInsolventie
           ? "Lopende insolventie gevonden."
           : `${pubs.length} registratie(s), geen lopende insolventie.`
-        : "Geen registratie.",
+        : "Geen registratie.") +
+        // A company without a KvK number is searched on its name, which can hit another company.
+        (i.result.query?.op === "naam" ? " Gezocht op de naam van het bedrijf, niet op het KvK-nummer: controleer of het om hetzelfde bedrijf gaat." : "") +
+        (i.result.nietGelezen ? ` Nog ${i.result.nietGelezen} zaak of zaken niet opgehaald.` : ""),
       detail: pubs.map(
         (p) =>
           `${p.naam} — ${p.soort}${p.status ? `, ${p.status}` : ""}` +
           `${p.actief === null ? ", status onbekend" : p.actief ? ", lopend" : ", beëindigd"}` +
-          `${p.rechtbank ? ` · ${p.rechtbank}` : ""}${p.publicatienummer ? ` · ${p.publicatienummer}` : ""}` +
+          `${p.rechtbank ? ` · ${p.rechtbank}` : ""}${p.publicatienummer ? ` · ${p.publicatienummer}` : ""}${p.kvkNummer ? ` · KvK ${p.kvkNummer}` : ""}` +
           `${p.curatorOfBewindvoerder ? ` · ${p.curatorOfBewindvoerder}` : ""}`
       ),
     })
@@ -366,7 +365,7 @@ export function AdminChecks() {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: form.fullName, dob: form.dob, type: form.type, company: form.company,
-          postcode: form.postcode, huisnummer: form.huisnummer,
+          postcode: form.postcode, huisnummer: form.huisnummer, kvkNummer: form.kvkNummer,
         }),
       })
       const data = await res.json()

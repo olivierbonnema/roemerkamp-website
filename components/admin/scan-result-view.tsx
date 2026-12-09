@@ -1,6 +1,8 @@
 // Shared presentation of a reputation/background-check result.
 // Used by both the enquiry detail (admin-aanvragen) and the Checks tab (admin-checks).
 
+import { sanctieUitkomst } from "@/lib/register-tekst"
+
 export interface ScanResult {
   scanStatus: string
   killSignal: boolean
@@ -11,7 +13,7 @@ export interface ScanResult {
   cleanProfile: string
   searchAuditTrail: { query: string; tier: string; hitsReviewed: number; usefulHits: number }[]
   gapsAndManualChecks: string[]
-  sanctionsScreening?: { performed?: boolean; checkedAt?: string; candidates?: number; hasSanctionTopic?: boolean; hasPepTopic?: boolean }
+  sanctionsScreening?: { performed?: boolean; checkedAt?: string; candidates?: number; hasSanctionTopic?: boolean; hasPepTopic?: boolean; hasRcaTopic?: boolean; hasWantedTopic?: boolean; hasRegulatoryTopic?: boolean }
   curateleCheck?: { performed?: boolean; checkedAt?: string; treffers?: number; actieveRegistratie?: boolean }
   insolventieCheck?: { performed?: boolean; checkedAt?: string; publicaties?: number; actieveInsolventie?: boolean }
 }
@@ -24,17 +26,8 @@ function RegisterStatus({ result }: { result: ScanResult }) {
 
   const s = result.sanctionsScreening
   if (s?.performed) {
-    rows.push({
-      naam: "Sanctie- en PEP-lijsten (OpenSanctions)",
-      uitkomst: s.hasSanctionTopic
-        ? "treffer op een sanctielijst"
-        : s.hasPepTopic
-          ? "geen sanctietreffer, wel een politiek prominent persoon"
-          : s.candidates
-            ? `${s.candidates} mogelijke naamgeno${s.candidates === 1 ? "ot" : "ten"}, geen sanctietreffer`
-            : "geen treffer",
-      geraakt: !!s.hasSanctionTopic || !!s.hasPepTopic,
-    })
+    const uit = sanctieUitkomst(s)
+    rows.push({ naam: "Sanctie- en PEP-lijsten (OpenSanctions)", uitkomst: uit.tekst, geraakt: uit.geraakt })
   }
 
   const c = result.curateleCheck

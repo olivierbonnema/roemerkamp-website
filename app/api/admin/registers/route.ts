@@ -14,7 +14,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { adminAuth } from "@/lib/firebase-admin"
 import { checkCurateleDetailed, splitDutchName } from "@/lib/ccbr"
 import { screenSanctionsDetailed } from "@/lib/sanctions-screen"
-import { checkInsolventieDetailed } from "@/lib/cir"
+import { checkInsolventieBedrijfDetailed, checkInsolventieDetailed } from "@/lib/cir"
 
 export const maxDuration = 60
 
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
   const admin = await verifyAdmin(req)
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  let body: { fullName?: string; dob?: string; type?: string; company?: string; postcode?: string; huisnummer?: string }
+  let body: { fullName?: string; dob?: string; type?: string; company?: string; postcode?: string; huisnummer?: string; kvkNummer?: string }
   try {
     body = await req.json()
   } catch {
@@ -64,7 +64,8 @@ export async function POST(req: NextRequest) {
           postcode: body.postcode,
           huisnummer: body.huisnummer,
         })
-      : Promise.resolve({ result: null, error: "Zoeken op rechtspersoon is nog niet ingebouwd." }),
+      // A company: on its KvK number when there is one, otherwise on its name.
+      : checkInsolventieBedrijfDetailed({ kvkNummer: body.kvkNummer, naam: company || fullName }),
   ])
 
   return NextResponse.json({

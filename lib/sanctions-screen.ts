@@ -33,8 +33,32 @@ export interface SanctionsScreenResult {
   hasSanctionTopic: boolean
   /** A candidate flagged as politically exposed. */
   hasPepTopic: boolean
+  /** A candidate flagged as a relative or close associate of a PEP. */
+  hasRcaTopic: boolean
+  /** A candidate on a wanted list or with a criminal listing. */
+  hasWantedTopic: boolean
+  /** A candidate with a warning or measure of a regulator, a debarment or a director disqualification. */
+  hasRegulatoryTopic: boolean
   candidates: SanctionsCandidate[]
   checkedAt: string
+}
+
+// What a topic of OpenSanctions means for the check. The same answer has
+// carried all of these from the start; until 2026-12-09 only the first two
+// were looked at.
+export type TopicSoort = "sanctie" | "pep" | "rca" | "opsporing" | "toezicht"
+
+const TOPIC_REGELS: [TopicSoort, (t: string) => boolean][] = [
+  ["sanctie", (t) => t === "sanction" || t.startsWith("sanction.") || t === "debarment"],
+  ["pep", (t) => t === "role.pep" || t.startsWith("role.pep")],
+  ["rca", (t) => t === "role.rca"],
+  ["opsporing", (t) => t === "wanted" || t === "crime" || t.startsWith("crime.")],
+  ["toezicht", (t) => t === "reg.warn" || t === "reg.action" || t === "corp.disqual" || t === "debarment"],
+]
+
+/** Which kinds of listing the topics of one candidate stand for. */
+export function topicSoorten(topics: string[]): TopicSoort[] {
+  return TOPIC_REGELS.filter(([, past]) => topics.some(past)).map(([soort]) => soort)
 }
 
 function asArray(v: unknown): string[] {
@@ -125,14 +149,17 @@ export async function screenSanctionsDetailed(subject: {
       // Below 0.5 the candidates are noise for a report a human has to read.
       .filter((c) => c.score >= 0.5)
 
-    const topics = candidates.flatMap((c) => c.topics)
+    const soorten = new Set(candidates.flatMap((c) => topicSoorten(c.topics)))
     return {
       result: {
         checked: true,
         query: { name, dob: subject.dob, schema: isCompany ? "Company" : "Person" },
         hasMatch: candidates.some((c) => c.match),
-        hasSanctionTopic: topics.some((t) => t === "sanction" || t.startsWith("sanction.") || t === "debarment"),
-        hasPepTopic: topics.some((t) => t === "role.pep" || t.startsWith("role.pep")),
+        hasSanctionTopic: soorten.has("sanctie"),
+        hasPepTopic: soorten.has("pep"),
+        hasRcaTopic: soorten.has("rca"),
+        hasWantedTopic: soorten.has("opsporing"),
+        hasRegulatoryTopic: soorten.has("toezicht"),
         candidates,
         checkedAt: new Date().toISOString(),
       },
@@ -198,6 +225,12 @@ Rules for handling this:
 - A CORROBORATED PEP topic is NOT adverse: report it as INFO, state it in
   overallAssessment, and add a gap entry that verscherpt clientenonderzoek
   (Wwft art. 8) must be performed and documented.
+- A CORROBORATED role.rca topic (a relative or close associate of a PEP) is
+  handled like a PEP: INFO, stated in overallAssessment, with the same gap entry.
+- A CORROBORATED wanted or crime topic (a wanted list, a criminal listing) =
+  CRITICAL severity.
+- A CORROBORATED reg.warn, reg.action or corp.disqual topic (a warning or a
+  measure of a regulator, a disqualified director) = HIGH severity.
 - Do NOT add a gap entry saying sanctions screening still has to be done — it was
   performed; only the corroboration of any candidate above is manual work.`
 }
