@@ -22,6 +22,30 @@
 //   portal has already ticked what it could look up itself and wrote the date
 //   and the source next to every tick.
 //
+// THE ONE STARTING POINT (2026-12-09)
+//   The list is where checking an aanvraag starts and ends. The card of an
+//   aanvraag has one button for it. On top of the window stand the sources,
+//   each with one button and the date it was last fetched:
+//
+//     Registers  sanctions list, curatele, insolvency. Asked from here, about
+//                the persons and the company a colleague sees and can correct
+//                before the click. One run asks each register once per name;
+//                the list and the report both rest on that run.
+//     Stukken    the documents in the dossier folder. Reading is started from
+//                here (app/api/admin/trigger-analysis) and followed until it
+//                is done; the window with what was read opens from here.
+//     Kadaster   opens the window of the Kadaster. Nothing is ordered from
+//                the list: every order keeps its own click in that window.
+//     Later      the KvK and the search on the internet.
+//
+//   What a source brings fills every point that rests on it: after the
+//   registers answered and after the documents were read, the rules run again.
+//   The report is the list itself as a pdf (lib/generators/checklijst-pdf.tsx).
+//   Before this, the card had a window "Checks uitvoeren", a separate
+//   achtergrondcheck and buttons to look at each result; the registers could
+//   be asked, and paid, in two places. Beheer > Checks stays for checking
+//   somebody without an aanvraag.
+//
 // THE FILES
 //   catalogus.ts  Which checks there are: number, part, name, source, how it
 //                 gets its answer, what it costs. GENERATED from the one
@@ -32,14 +56,21 @@
 //                 data it holds. Plain logic, no network.
 //   stand.ts      Reads where every check stands from the log, and which
 //                 lines to add after the rules ran. Plain logic.
-//   server.ts     Reads the data, keeps the log, asks the registers.
+//   server.ts     Reads the data, keeps the log, asks the registers, says
+//                 what was fetched when (the sources) and keeps the state for
+//                 the card.
 //
 //   Outside this folder:
 //   lib/register-oordeel.ts  What a register answer means (a hit, possible,
 //                 a namesake; which hits stop). Shared with the achtergrondcheck.
 //   lib/cir.ts, lib/ccbr.ts, lib/sanctions-screen.ts  The three registers.
 //   app/api/admin/aanvragen/[id]/checklijst/route.ts  The entrance for the screen.
-//   components/admin/checklijst-dialog.tsx  The window in Beheer.
+//   components/admin/checklijst-dialog.tsx  The window in Beheer, with the sources.
+//   lib/generators/checklijst-pdf.tsx  The report: the list as a pdf.
+//   app/api/admin/trigger-analysis/route.ts  Reading the documents; brings the
+//                 list up to date when a run is done.
+//   components/admin/admin-aanvragen.tsx  The card: the button, with the
+//                 warnings nobody signed off yet.
 //
 // HOW THE DATA MOVES
 //
@@ -57,8 +88,12 @@
 //                                                         |
 //                                                         v
 //                                 stand.ts: where every check stands now
-//                                                         v
-//                                                the window in Beheer
+//                                                         |
+//                              +--------------------------+------------------+
+//                              v                          v                  v
+//                    the window in Beheer        the report (pdf)   checklijstStand
+//                                                                   on the aanvraag,
+//                                                                   for the card
 //
 // THE DATA THAT IS KEPT
 //   One collection under the aanvraag: aanvragen/{id}/checklijst. One document
@@ -71,12 +106,24 @@
 //   was known when. Deleting the aanvraag deletes its lines
 //   (app/api/admin/aanvragen/[id]/route.ts). No other collection is touched.
 //
+//   One field on the aanvraag itself: checklijstStand { stop, letOp, onbekend,
+//   op }, the warnings nobody signed off and when that last changed. It is
+//   written only when it changes, and only for the card: the list never reads
+//   it back as a fact. Partner offices never get it: what they see of an
+//   aanvraag is a fixed list of fields (app/api/aanvragen/route.ts).
+//   The sources are not kept by the list: they are read where they live (the
+//   fields the reading of documents keeps on the aanvraag, the products under
+//   aanvragen/{id}/kadaster_producten, the earlier achtergrondcheck).
+//
 // WHAT COSTS MONEY AND WHAT STARTS BY ITSELF
 //   Opening the window runs the rules on data the portal holds. That asks
 //   nothing outside the portal and costs nothing.
 //   The registers are asked only when a colleague clicks "Registers
-//   raadplegen": the sanctions screening (OpenSanctions) costs about 10 cents
-//   per name; the insolvency register and the curatele register are free.
+//   raadplegen" and then confirms the list of names: the sanctions screening
+//   (OpenSanctions) costs about 10 cents per name; the insolvency register
+//   and the curatele register are free. At most ten names in one go.
+//   Reading the documents starts on a click; when the run is done the rules
+//   run again by themselves (free).
 //   Nothing here calls the AI and nothing orders at the Kadaster.
 //
 // WHAT IS NOT BUILT YET (2026-12-09)
@@ -90,4 +137,4 @@ export { CHECKS, ONDERDELEN } from "@/lib/checks/catalogus"
 export { beoordeel, gelijkAan, isBedrijf, type Context, type Eerder } from "@/lib/checks/regels"
 export { ACTIEVE_CHECKS, ACTIEVE_ONDERDELEN, LATER, historieVan, laatsteRegisters, nieuweRegels, standVan, totalen } from "@/lib/checks/stand"
 export { LTV_GOED_TOT, LTV_MAXIMUM, TAXATIE_MAX_MAANDEN } from "@/lib/checks/grenzen"
-export type { CheckDef, CheckStand, LogRegel, Onderdeel, Oordeel, RegisterSubject, Totalen, Uitkomst, Wijze } from "@/lib/checks/types"
+export type { Bronnen, CheckDef, CheckStand, KaartStand, LogRegel, Onderdeel, Oordeel, RegisterSubject, TeRaadplegen, Totalen, Uitkomst, Wijze } from "@/lib/checks/types"

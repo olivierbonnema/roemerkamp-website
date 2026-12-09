@@ -13,9 +13,14 @@
 //   3. A warning of the system cannot be replaced by hand, only signed off,
 //      and a sign-off no longer counts when the outcome changes.
 //   4. Opening the list again writes nothing when nothing changed.
-//   5. The registers are asked only by their own action, and the aanvraag
-//      itself is never changed by the checklist.
-//   6. Part K is not in the list.
+//   5. The registers are asked only by their own action, once per name, and
+//      about the list a colleague corrected when there is one. A list that
+//      cannot be read asks nothing.
+//   6. On the aanvraag itself the checklist keeps one field, the state for
+//      the card, and only when it changed. Reading never writes.
+//   7. The sources say what was fetched when: the documents, the Kadaster,
+//      an earlier achtergrondcheck.
+//   8. Part K is not in the list.
 import "../concepten/harness/setup"
 import { fakeDb } from "../concepten/harness/fake-firestore"
 import { activity } from "../concepten/harness/stubs/activity-log"
@@ -129,7 +134,7 @@ async function main() {
 
   /* ---------- the documents ---------- */
   m = oordeel({ stukken: [] })
-  ok("without documents the ID check says the dossier was not read", is(m, 2, "onbekend", "nog niet uitgelezen"))
+  ok("without documents the ID check says the dossier was not read", is(m, 2, "onbekend", "nog niet gelezen") && is(m, 2, "onbekend", "bij Stukken") && !is(m, 2, "onbekend", "Checks uitvoeren"), toon(m, 2))
   m = oordeel({ stukken: [{ itemId: "x", naam: "scan.pdf", grootte: 1, versie: 2, status: "niet_gelezen", reden: "ai_uit", gelezenOp: NU } as StukRecord] })
   ok("with unread documents it says how many are waiting", is(m, 2, "onbekend", "1 stuk"))
   m = oordeel({ stukken: [stuk("passport", { full_name: "Bas van der Meer", date_of_birth: "1975-04-12", date_of_expiry: "2030-01-01" })] })
@@ -226,9 +231,10 @@ async function main() {
   /* ---------- the route ---------- */
   const NS = "http://www.rechtspraak.nl/namespaces/cir01"
   const gevraagd: string[] = []
+  const sanctieVragen: string[] = []
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes("api.opensanctions.org")) { gevraagd.push("sancties"); return new Response(JSON.stringify({ responses: { q: { results: [] } } }), { status: 200 }) }
+    if (url.includes("api.opensanctions.org")) { gevraagd.push("sancties"); sanctieVragen.push(String(init?.body || "")); return new Response(JSON.stringify({ responses: { q: { results: [] } } }), { status: 200 }) }
     if (url.includes("cir.asmx")) {
       const actie = String((init?.headers as Record<string, string>).SOAPAction || "").replace(/"/g, "").split("/").pop() || ""
       gevraagd.push(actie)
@@ -261,15 +267,23 @@ async function main() {
 
   const leeg = await roep("GET", "A1", "tok-admin")
   ok("reading the list writes nothing", leeg.status === 200 && lijnen() === 0 && leeg.body.checks.length === 118)
-  ok("the list says who the registers would be asked about", leeg.body.teRaadplegen.length === 2 && leeg.body.teRaadplegen[0].bedrijf === true && leeg.body.registers === null)
+  ok("the list says who the registers would be asked about", leeg.body.teRaadplegen.length === 2 && leeg.body.teRaadplegen[0].type === "legal_entity" && leeg.body.teRaadplegen[0].kvkNummer === "12345678" && leeg.body.registers === null, JSON.stringify(leeg.body.teRaadplegen))
+  const p0 = leeg.body.teRaadplegen[1]
+  ok("a person is given with first name and surname apart, and the date of birth", p0.type === "natural_person" && p0.naam === "Bas van der Meer" && p0.voornaam === "Bas" && p0.achternaam === "van der Meer" && p0.geboortedatum === "1975-04-12", JSON.stringify(p0))
+  ok("reading the list keeps nothing on the aanvraag", JSON.stringify(fakeDb.read("aanvragen", "A1")) === voor)
+  ok("the sources of a new aanvraag: no folder, nothing read, nothing ordered, no earlier check", leeg.body.bronnen.stukken.map === false && leeg.body.bronnen.stukken.gelezenOp === null && leeg.body.bronnen.kadaster.producten === 0 && leeg.body.bronnen.achtergrondcheck === null, JSON.stringify(leeg.body.bronnen))
 
   const b1 = await roep("POST", "A1", "tok-admin", { actie: "bijwerken" })
   const na1 = lijnen()
   ok("bringing the list up to date writes the outcomes of the rules", b1.status === 200 && na1 > 5 && check(b1.body, 1).uitkomst === "goed", String(na1))
   ok("seen before finds the other aanvraag with the same onderpand", check(b1.body, 114).uitkomst === "let_op" && check(b1.body, 114).tekst.includes("Piet Jansen") && check(b1.body, 114).tekst.includes("afgewezen"), check(b1.body, 114).tekst)
   ok("no register was asked by bringing the list up to date", gevraagd.length === 0, gevraagd.join(","))
+  const kaart1 = fakeDb.read("aanvragen", "A1")?.checklijstStand as { stop: number; letOp: number; onbekend: number; op: number } | undefined
+  ok("the state for the card is kept on the aanvraag: one let op open", !!kaart1 && kaart1.stop === 0 && kaart1.letOp === 1 && kaart1.onbekend > 50 && kaart1.op > 0 && b1.body.kaart.letOp === 1, JSON.stringify(kaart1))
+  await new Promise((r) => setTimeout(r, 5))
   await roep("POST", "A1", "tok-admin", { actie: "bijwerken" })
   ok("bringing it up to date again writes nothing", lijnen() === na1, `${lijnen()} vs ${na1}`)
+  ok("and the state for the card is not written again", (fakeDb.read("aanvragen", "A1")?.checklijstStand as { op: number }).op === kaart1!.op)
 
   const r1 = await roep("POST", "A1", "tok-admin", { actie: "registers" })
   ok("the registers are asked for the company and the person", r1.status === 200 && gevraagd.filter((g) => g === "sancties").length === 2 && gevraagd.includes("searchUndertaking") && gevraagd.includes("searchNaturalPerson"), gevraagd.join(","))
@@ -278,6 +292,24 @@ async function main() {
   ok("clean registers turn the checks good", check(r1.body, 28).uitkomst === "goed" && check(r1.body, 30).uitkomst === "goed" && check(r1.body, 38).uitkomst === "goed" && check(r1.body, 39).uitkomst === "goed")
   ok("the curatele register without a login is unknown with the reason, not good", check(r1.body, 6).uitkomst === "onbekend" && /inloggegevens/i.test(check(r1.body, 6).tekst), check(r1.body, 6).tekst)
   ok("asking the registers is logged", activity.some((a) => a.action === "checklijst_registers" && a.targetId === "A1"))
+
+  // A colleague corrects the list before the click.
+  const voorLijst = gevraagd.length
+  const regLijnen = () => fakeDb.all("aanvragen/A1/checklijst").filter(([, d]) => d.soort === "registers")
+  ok("a list that is not a list asks nothing", (await roep("POST", "A1", "tok-admin", { actie: "registers", subjecten: "iedereen" })).status === 400 && gevraagd.length === voorLijst)
+  ok("a list without a name asks nothing", (await roep("POST", "A1", "tok-admin", { actie: "registers", subjecten: [{ type: "natural_person", naam: " ", voornaam: "", achternaam: "" }, { type: "both", naam: "Iemand" }, null] })).status === 400 && gevraagd.length === voorLijst)
+  ok("more than ten names in one go asks nothing", (await roep("POST", "A1", "tok-admin", { actie: "registers", subjecten: Array.from({ length: 11 }, (_, i) => ({ type: "natural_person", naam: `Persoon ${i}` })) })).status === 400 && gevraagd.length === voorLijst && regLijnen().length === 1)
+  sanctieVragen.length = 0
+  const r2 = await roep("POST", "A1", "tok-admin", { actie: "registers", subjecten: [
+    { type: "legal_entity", naam: "Voorbeeld Vastgoed B.V.", kvkNummer: "1234 5678", role: "x", loanAmount: "9" },
+    { type: "natural_person", naam: "Sebastiaan van der Meer", voornaam: "Sebastiaan", achternaam: "van der Meer", geboortedatum: "12-04-1975" },
+    { type: "natural_person", naam: "Eva Voorbeeld", voornaam: "Eva", achternaam: "Voorbeeld", geboortedatum: "" },
+  ] })
+  ok("the corrected list is asked, once per name", r2.status === 200 && gevraagd.length - voorLijst >= 3 && sanctieVragen.length === 3 && sanctieVragen.some((v) => v.includes("Sebastiaan van der Meer")) && sanctieVragen.some((v) => v.includes("Eva Voorbeeld")) && !sanctieVragen.some((v) => v.includes("Bas van der Meer")), `${sanctieVragen.length} ${gevraagd.slice(voorLijst).join(",")}`)
+  const laatste = regLijnen().map(([, d]) => d as { op: number; subjecten: Record<string, unknown>[] }).sort((x, y) => y.op - x.op)[0]
+  ok("what the search went on is kept: the surname, the KvK number in digits, nothing else that was sent", laatste.subjecten.length === 3 && laatste.subjecten[0].kvkNummer === "12345678" && laatste.subjecten[1].achternaam === "van der Meer" && laatste.subjecten[1].dob === "12-04-1975" && !JSON.stringify(laatste.subjecten).includes("loanAmount") && !JSON.stringify(laatste.subjecten).includes("role"), JSON.stringify(laatste.subjecten.map((x) => ({ ...x, sancties: 0, curatele: 0, insolventie: 0 }))))
+  ok("a person without a date of birth is not searched in curatele and insolvency, and the list says so", check(r2.body, 6).uitkomst === "onbekend" || check(r2.body, 38).uitkomst === "onbekend", `${check(r2.body, 6).tekst} | ${check(r2.body, 38).tekst}`)
+  ok("the next time starts from the corrected list; the aanvraag's own list stays within reach", r2.body.teRaadplegen.length === 3 && r2.body.teRaadplegen[1].voornaam === "Sebastiaan" && r2.body.teRaadplegen[1].achternaam === "van der Meer" && r2.body.teRaadplegen[2].naam === "Eva Voorbeeld" && r2.body.uitAanvraag.length === 2 && r2.body.uitAanvraag[1].voornaam === "Bas", JSON.stringify(r2.body.teRaadplegen))
 
   const h1 = await roep("POST", "A1", "tok-admin", { actie: "beoordelen", check: 4, uitkomst: "goed", tekst: "Gezien op het stuk." })
   ok("a colleague fills in a check by hand", h1.status === 200 && check(h1.body, 4).uitkomst === "goed" && check(h1.body, 4).van === "hand")
@@ -297,7 +329,23 @@ async function main() {
   const hist = await roep("GET", "A1", "tok-admin", undefined, "?historie=114")
   ok("the history of a check gives its lines, oldest first", hist.status === 200 && hist.body.regels.length === 2 && hist.body.regels[0].soort === "uitkomst" && hist.body.regels[1].soort === "aftekening")
 
-  ok("the aanvraag itself was not changed by any of this", JSON.stringify(fakeDb.read("aanvragen", "A1")) === voor)
+  const kaart2 = fakeDb.read("aanvragen", "A1")?.checklijstStand as { letOp: number; op: number }
+  ok("signing off a warning takes it off the card", a1.body.kaart.letOp === b1.body.kaart.letOp - 1 && kaart2.letOp === a1.body.kaart.letOp && kaart2.op > kaart1!.op, JSON.stringify(kaart2))
+
+  const { checklijstStand: _stand, ...rest } = fakeDb.read("aanvragen", "A1") as Record<string, unknown>
+  void _stand
+  ok("of the aanvraag itself only the state for the card was changed", JSON.stringify(rest) === voor)
+
+  // The sources: what was fetched when.
+  await fakeDb.collection("aanvragen").doc("A1").update({ driveFolderId: "map-1", analysisStatus: "data_ready", analysisReadyAt: NU - 1000, documentsProcessed: 4, analysisRest: 2, reputationScanResults: [{ subjectName: "x", result: { zonderAi: true } }], reputationScanCompleted: new Date(NU - 5000) })
+  await fakeDb.collection("aanvragen").doc("A1").collection("kadaster_producten").doc("p1").set({ product: "eigendom", geleverd: true, gekochtOp: NU - 500 })
+  await fakeDb.collection("aanvragen").doc("A1").collection("kadaster_producten").doc("p2").set({ product: "hypotheken", bezigTot: NU })
+  const br = (await roep("GET", "A1", "tok-admin")).body.bronnen
+  ok("the documents: the folder, when they were read, how many, how many are left", br.stukken.map === true && br.stukken.status === "data_ready" && br.stukken.gelezenOp === NU - 1000 && br.stukken.aantal === 4 && br.stukken.over === 2 && br.stukken.fout === null, JSON.stringify(br.stukken))
+  ok("the Kadaster: what was delivered counts, an order under way does not", br.kadaster.producten === 1 && br.kadaster.laatst === NU - 500, JSON.stringify(br.kadaster))
+  ok("an earlier achtergrondcheck is named, with whether it was the registers alone", br.achtergrondcheck?.op === NU - 5000 && br.achtergrondcheck?.zonderAi === true, JSON.stringify(br.achtergrondcheck))
+  await fakeDb.collection("aanvragen").doc("A1").update({ analysisStatus: "error", analysisError: "De dossiermap is niet bereikbaar." })
+  ok("a failed run of reading says why", (await roep("GET", "A1", "tok-admin")).body.bronnen.stukken.fout === "De dossiermap is niet bereikbaar.")
 
   const del = await verwijderAanvraag(new Request("https://nonbancaireleningen.nl/api/admin/aanvragen/A1", { method: "DELETE", headers: { authorization: "Bearer tok-admin" } }) as never, { params: Promise.resolve({ id: "A1" }) } as never)
   ok("deleting the aanvraag deletes its checklist", del.status === 200 && lijnen() === 0 && fakeDb.read("aanvragen", "A1") === undefined)

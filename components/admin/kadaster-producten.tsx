@@ -19,8 +19,9 @@ import { nogOpTeVragen, opsomming } from "@/lib/kadaster-overzicht"
 // product, right after it is ordered and with the button "Bekijken" later.
 // The screen also says under which name the pdf stands in the dossier folder.
 //
-// `klaarzetten`: the products a colleague ticked in the window "Checks
-// uitvoeren". For those the question with the price stands open for every
+// `klaarzetten`: products whose question is opened beforehand (until
+// 2026-12-09 the ones a colleague ticked in the window "Checks uitvoeren";
+// nothing passes it now). For those the question with the price stands open for every
 // parcel as soon as the colleague is logged in at the Kadaster. Nothing is
 // ordered by ticking: each order still takes its own click on "Opvragen en
 // betalen".
@@ -258,7 +259,7 @@ function Rijen({ aanvraagId, object, adresId, rijen, test, producten: metProduct
 
   useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL(u)) }, [])
 
-  // The products ticked under "Checks uitvoeren": their questions are opened
+  // The products that were passed in as `klaarzetten`: their questions are opened
   // once per address, for the parcels that do not have the product yet. Only
   // when it is known what was ordered before, so nothing is offered twice.
   const sleutels = rijen.map((r) => r.sleutel).join("|")

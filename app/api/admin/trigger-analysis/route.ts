@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server"
 import { adminAuth, adminDb } from "@/lib/firebase-admin"
 import { logActivity } from "@/lib/activity-log"
 import { leesDossierUit } from "@/lib/dossier-uitlezen"
+import { werkBij } from "@/lib/checks/server"
 
 // "Gegevens extraheren" on an aanvraag in Beheer.
 //
@@ -12,6 +13,8 @@ import { leesDossierUit } from "@/lib/dossier-uitlezen"
 //   analyzing, then data_ready or error.
 //   `opnieuw`: read every document again, also the ones that were read before
 //   and have not changed.
+//   When the reading is done the checklist of the aanvraag (lib/checks) is
+//   brought up to date with it: the rules only, nothing is asked or paid.
 //
 // Until 2026-12-08 this route handed the job to a separate service on Railway.
 // That service has been off since June 2026; nothing here depends on it any more.
@@ -72,6 +75,14 @@ export async function POST(req: NextRequest) {
   // never throws and always ends with a status on the aanvraag.
   after(async () => {
     await leesDossierUit(aanvraagId, { opnieuw: body.opnieuw === true })
+    // The checklist rests on what was read. Bringing it up to date here means
+    // the list and the card show it without anybody opening the window. A
+    // failure is not a failure of the reading.
+    try {
+      await werkBij(aanvraagId)
+    } catch (err) {
+      console.error("[trigger-analysis] the checklist was not brought up to date:", err instanceof Error ? err.message : "unknown")
+    }
   })
 
   return NextResponse.json({ ok: true })
