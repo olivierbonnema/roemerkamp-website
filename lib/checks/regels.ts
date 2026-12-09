@@ -372,9 +372,15 @@ function achtergrond(ctx: Context, uit: Regels) {
   const a = ctx.aanvraag
   const nrs = Object.values(CATEGORIE)
   const lijst = Array.isArray(a.reputationScanResults) ? (a.reputationScanResults as { result?: Record<string, unknown> | null }[]) : []
-  const resultaten = lijst.map((r) => r?.result).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
+  const alle = lijst.map((r) => r?.result).filter((r): r is Record<string, unknown> => !!r && typeof r === "object")
+  // A report made from the registers alone (lib/register-rapport.ts) did not
+  // search the internet: no finding there is not "nothing found".
+  const resultaten = alle.filter((r) => r.zonderAi !== true)
   if (resultaten.length === 0) {
-    for (const nr of nrs) uit.set(nr, { uitkomst: "onbekend", tekst: "Er is nog geen achtergrondcheck met de zoekopdrachten op internet voor deze aanvraag." })
+    const tekst = alle.length
+      ? "De laatste achtergrondcheck raadpleegde alleen de registers: de zoekopdrachten op internet door de AI staan uit. Zoek zo nodig zelf."
+      : "Er is nog geen achtergrondcheck met de zoekopdrachten op internet voor deze aanvraag."
+    for (const nr of nrs) uit.set(nr, { uitkomst: "onbekend", tekst })
     return
   }
   const wanneer = alsMs(a.reputationScanCompleted)

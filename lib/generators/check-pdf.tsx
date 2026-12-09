@@ -20,6 +20,7 @@ Font.register({
 export interface CheckPdfScanResult {
   scanStatus: string
   killSignal: boolean
+  zonderAi?: boolean
   adverseHits: number
   overallAssessment: string
   topFindings?: { severity: string; summary: string; source: string }[]
@@ -67,6 +68,7 @@ const STATUS_LABELS: Record<string, string> = {
   ADVERSE_FOUND: "Bevindingen",
   AMBIGUOUS: "Onduidelijk",
   INSUFFICIENT_DATA: "Onvoldoende data",
+  REGISTERS_ONLY: "Registers: geen treffer",
 }
 
 const SEVERITY_LABELS: Record<string, string> = {
@@ -232,7 +234,9 @@ function SubjectReport({ name, type, result, error }: {
       ) : null}
 
       <Text style={[s.para, { color: C.grey, fontSize: SZ.tiny }]}>
-        {`Deze uitkomst is gebaseerd op openbare bronnen (pers en openbaar doorzoekbare registers)${
+        {result.zonderAi
+          ? "Voor deze check zijn alleen de registers geraadpleegd: sanctie- en PEP-lijsten, het curateleregister en het insolventieregister. De zoekopdrachten op internet door de AI staan uit. Nieuws, rechtszaken en toezichthouders zijn niet doorzocht."
+          : `Deze uitkomst is gebaseerd op openbare bronnen (pers en openbaar doorzoekbare registers)${
           registers.length ? ", aangevuld met de hieronder genoemde rechtstreeks bevraagde registers" : ""
         }. Registers die alleen via een formulier of aansluiting te raadplegen zijn — ${nietMeegenomen.join(
           ", "

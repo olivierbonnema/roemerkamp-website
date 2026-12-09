@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react"
 import { sanctieUitkomst } from "@/lib/register-tekst"
+import { AI_ZOEKEN_UIT_TEKST, aiZoekenAan } from "@/lib/ai-schakelaars"
 import { auth } from "@/lib/firebase"
 import { ScanResultView, SCAN_RESULT_LABELS, overallScan, type ScanResult, type SubjectResult } from "./scan-result-view"
 import { Plus, Trash2, Download } from "lucide-react"
@@ -605,7 +606,7 @@ export function AdminChecks() {
         <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4" onClick={() => setShowForm(false)}>
           <div className="bg-white rounded-xl border border-gray-200 shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-serif text-xl text-[#1E3A5F] mb-1">Nieuwe achtergrondcheck</h3>
-            <p className="text-sm text-gray-400 font-sans mb-5">OSINT-scan via web search op een persoon en/of bedrijf. Los van een aanvraag, of koppel aan een bestaande aanvraag.</p>
+            <p className="text-sm text-gray-400 font-sans mb-5">{aiZoekenAan() ? "OSINT-scan via web search op een persoon en/of bedrijf." : AI_ZOEKEN_UIT_TEKST} Los van een aanvraag, of koppel aan een bestaande aanvraag.</p>
 
             {aanvragen.length > 0 && (
               <div className="mb-4">

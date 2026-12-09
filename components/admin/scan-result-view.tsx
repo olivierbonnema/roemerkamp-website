@@ -6,6 +6,8 @@ import { sanctieUitkomst } from "@/lib/register-tekst"
 export interface ScanResult {
   scanStatus: string
   killSignal: boolean
+  /** Made from the registers alone: the search on the internet by the AI was off (lib/register-rapport.ts). */
+  zonderAi?: boolean
   adverseHits: number
   overallAssessment: string
   topFindings: { severity: string; summary: string; source: string }[]
@@ -116,13 +118,15 @@ export const SCAN_RESULT_LABELS: Record<string, { label: string; color: string; 
   ADVERSE_FOUND:      { label: "Bevindingen",      color: "#991B1B", bg: "#FEF2F2" },
   AMBIGUOUS:          { label: "Onduidelijk",       color: "#92400E", bg: "#FFFBEB" },
   INSUFFICIENT_DATA:  { label: "Onvoldoende data",  color: "#6B7280", bg: "#F3F4F6" },
+  // Only the registers were asked and they have nothing. Not "schoon": the internet was not searched.
+  REGISTERS_ONLY:     { label: "Registers: geen treffer", color: "#1E3A5F", bg: "#EFF6FF" },
 }
 
 // Combine a multi-subject check into ONE summary for a badge/preview: a kill
 // signal from ANY subject counts, the worst status wins, and adverse hits are
 // summed. The summary text comes from a kill-signal subject when there is one,
 // so the ⛔ reason is what gets shown. Falls back to a legacy single result.
-const SCAN_STATUS_ORDER = ["CLEAR", "INSUFFICIENT_DATA", "AMBIGUOUS", "ADVERSE_FOUND"]
+const SCAN_STATUS_ORDER = ["CLEAR", "REGISTERS_ONLY", "INSUFFICIENT_DATA", "AMBIGUOUS", "ADVERSE_FOUND"]
 
 export function overallScan(results?: SubjectResult[], fallback?: ScanResult): ScanResult | undefined {
   const list = (results || []).map((r) => r.result).filter(Boolean) as ScanResult[]
@@ -147,18 +151,27 @@ export function ScanResultView({ result, subjectName }: { result: ScanResult; su
           result.killSignal ? "bg-red-100 text-red-800" :
           result.scanStatus === "CLEAR" ? "bg-emerald-100 text-emerald-800" :
           result.scanStatus === "ADVERSE_FOUND" ? "bg-red-100 text-red-800" :
+          result.scanStatus === "REGISTERS_ONLY" ? "bg-blue-50 text-[#1E3A5F]" :
           "bg-amber-100 text-amber-800"
         }`}>
           {result.killSignal && "⛔ Stopsignaal - "}{SCAN_RESULT_LABELS[result.scanStatus]?.label || result.scanStatus}
         </span>
       </div>
 
-      <p className="text-[12px] font-sans text-gray-500 mb-4 leading-relaxed">
-        Deze uitkomst is gebaseerd op <strong>openbare bronnen</strong> (pers en openbaar
-        doorzoekbare registers). Registers die alleen via een formulier of aansluiting
-        te raadplegen zijn — BKR, insolventieregister, curatele/bewind, AFM en DNB —
-        zijn hierin <strong>niet</strong> meegenomen. Zie &ldquo;Nog handmatig te controleren&rdquo;.
-      </p>
+      {result.zonderAi ? (
+        <p data-zonder-ai className="text-[12px] font-sans text-gray-500 mb-4 leading-relaxed">
+          Voor deze check zijn <strong>alleen de registers</strong> geraadpleegd: sanctie- en PEP-lijsten,
+          het curateleregister en het insolventieregister. De zoekopdrachten op internet door de AI
+          staan uit. Nieuws, rechtszaken en toezichthouders zijn <strong>niet</strong> doorzocht.
+        </p>
+      ) : (
+        <p className="text-[12px] font-sans text-gray-500 mb-4 leading-relaxed">
+          Deze uitkomst is gebaseerd op <strong>openbare bronnen</strong> (pers en openbaar
+          doorzoekbare registers). Registers die alleen via een formulier of aansluiting
+          te raadplegen zijn (BKR, insolventieregister, curatele/bewind, AFM en DNB)
+          zijn hierin <strong>niet</strong> meegenomen. Zie &ldquo;Nog handmatig te controleren&rdquo;.
+        </p>
+      )}
 
       <p className="text-sm font-sans text-gray-700 mb-6">{result.overallAssessment}</p>
 
