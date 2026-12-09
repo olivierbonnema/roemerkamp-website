@@ -13,10 +13,15 @@
 //      date of birth, a company found on its name, a bewind, a schuldsanering.
 //   3. A turn the API paused is continued instead of dropped.
 //   4. A company goes through the insolvency register.
+//   5. With the search by the AI switched off (lib/ai-schakelaars.ts) the
+//      model is never asked: the report is what the registers answered, it
+//      never says "schoon", and the chat on the site answers that it is off.
 import "../concepten/harness/setup"
 import { sdk, tekst } from "../dossier/stubs/anthropic"
 import { geboortedatumPast, pasStopsToe, registerStops, sanctieOordeel } from "../../lib/register-oordeel"
 import { sanctieUitkomst } from "../../lib/register-tekst"
+import { rapportZonderAi } from "../../lib/register-rapport"
+import { aiChatAan, aiZoekenAan } from "../../lib/ai-schakelaars"
 import type { SanctionsScreenResult } from "../../lib/sanctions-screen"
 import type { CcbrResult } from "../../lib/ccbr"
 import type { CirResult } from "../../lib/cir"
@@ -130,13 +135,59 @@ async function main() {
   ok("a PEP", sanctieUitkomst({ hasPepTopic: true }).tekst === "geen sanctietreffer, wel een politiek prominent persoon")
   ok("a wanted list is named", sanctieUitkomst({ hasWantedTopic: true, hasRcaTopic: true }).tekst === "treffer op een opsporingslijst; ook familie of een naaste relatie van een politiek prominent persoon")
 
+  /* ---------- the report from the registers alone ---------- */
+  const leeg = { sancties: scherm([]), curatele: { checked: true as const, query: { achternaam: "x", voorvoegsel: "", geboortedatum: "1970-01-02" }, treffers: [], actieveRegistratie: false, checkedAt: "2026-12-09T10:00:00.000Z" }, insolventie: { checked: true as const, query: opPersoon, publicaties: [], actieveInsolventie: false, checkedAt: "2026-12-09T10:00:00.000Z", onbekendeVelden: [] } }
+  const jan = { type: "natural_person", fullName: "Jan Voorbeeld", dob: "02-01-1970" }
+  const z1 = rapportZonderAi(jan, leeg, "2026-12-09")
+  ok("registers without a hit: its own status, never 'schoon'", z1.scanStatus === "REGISTERS_ONLY" && z1.cleanProfile === "" && z1.zonderAi === true, String(z1.scanStatus))
+  ok("the first sentence says the internet was not searched", String(z1.overallAssessment).startsWith("Alleen de registers zijn geraadpleegd; de zoekopdrachten op internet door de AI staan uit."))
+  ok("each register is named with its outcome", /Sanctie- en PEP-lijsten: geen treffer\./.test(String(z1.overallAssessment)) && /Curatele- en bewindregister: geen registratie\./.test(String(z1.overallAssessment)) && /Insolventieregister: geen registratie\./.test(String(z1.overallAssessment)))
+  ok("the first thing left to do by hand is the search on the internet", String((z1.gapsAndManualChecks as string[])[0]).includes("de AI staat uit"))
+  const z2 = rapportZonderAi(jan, { ...leeg, sancties: scherm([kandidaat({ topics: ["role.pep"] })]) }, "2026-12-09")
+  ok("a PEP is information, not adverse, and asks for the extra research", z2.scanStatus === "AMBIGUOUS" && z2.adverseHits === 0 && (z2.detailedFindings as { severity: string }[])[0].severity === "INFO" && (z2.gapsAndManualChecks as string[]).some((g) => g.includes("Wwft art. 8")))
+  const z3 = rapportZonderAi(jan, { ...leeg, sancties: scherm([kandidaat({ birthDate: [] })]) }, "2026-12-09")
+  ok("a possible sanctions hit is unclear and heavy, not a finding that is sure", z3.scanStatus === "AMBIGUOUS" && (z3.detailedFindings as { severity: string; matchConfidence: string }[])[0].severity === "HIGH" && (z3.detailedFindings as { matchConfidence: string }[])[0].matchConfidence === "MEDIUM")
+  const z4 = rapportZonderAi(jan, { ...leeg, insolventie: cir(opPersoon, "Schuldsanering", true) }, "2026-12-09")
+  ok("a running schuldsanering is a finding", z4.scanStatus === "ADVERSE_FOUND" && z4.adverseHits === 1)
+  const z5 = rapportZonderAi({ type: "legal_entity", fullName: "Voorbeeld B.V.", company: "Voorbeeld B.V." }, { sancties: scherm([]), curatele: null, insolventie: cir({ op: "naam", naam: "Voorbeeld" }, "Faillissement", true) }, "2026-12-09")
+  ok("a bankruptcy found on a company name is unclear, with the reason", z5.scanStatus === "AMBIGUOUS" && String((z5.detailedFindings as { facts: string }[])[0].facts).includes("op naam gezocht"))
+  ok("a company has no line about curatele", !String(z5.overallAssessment).includes("Curatele"))
+  const z6 = rapportZonderAi(jan, { sancties: null, curatele: null, insolventie: null }, "2026-12-09")
+  ok("no register at all is not enough data", z6.scanStatus === "INSUFFICIENT_DATA" && (z6.gapsAndManualChecks as string[]).some((g) => g.includes("handmatig uitvoeren")))
+  ok("no text of such a report holds a dash character", ![z1, z2, z3, z4, z5, z6].some((z) => JSON.stringify(z).includes(String.fromCharCode(0x2014)) || JSON.stringify(z).includes(String.fromCharCode(0x2013))))
+
   /* ---------- the scan itself ---------- */
+  ok("the search by the AI and the chat are off unless a setting says otherwise", aiZoekenAan() === false && aiChatAan() === false)
   process.env.OPENSANCTIONS_API_KEY = "test"
   process.env.RECHTSPRAAK_CIR_URL = "https://cir.test/cir.asmx"
   process.env.RECHTSPRAAK_CIR_USER = "gebruiker"
   process.env.RECHTSPRAAK_CIR_PASSWORD = "geheim"
   delete process.env.RECHTSPRAAK_CCBR_USER
   const { performReputationScan } = await import("../../lib/reputation-scan")
+
+  // 0. Switched off: the model is never asked and the registers are the report.
+  kandidaten = []
+  cirKenmerken = []
+  sdk.reset()
+  sdk.antwoord = () => { throw new Error("the model may not be asked") }
+  const u1 = await performReputationScan({ type: "natural_person", fullName: "Jan Voorbeeld", surname: "Voorbeeld", dob: "02-01-1970" })
+  ok("switched off: the model is not asked", sdk.calls.length === 0)
+  ok("switched off: the check ends with a report from the registers", u1.zonderAi === true && u1.scanStatus === "REGISTERS_ONLY" && u1.killSignal === false, JSON.stringify({ s: u1.scanStatus, z: u1.zonderAi }))
+  ok("switched off: the report says which registers were asked", (u1.sanctionsScreening as Record<string, unknown>).performed === true && (u1.insolventieCheck as Record<string, unknown>).performed === true)
+  kandidaten = [kandidaat({})]
+  const u2 = await performReputationScan({ type: "natural_person", fullName: "Jan Voorbeeld", surname: "Voorbeeld", dob: "02-01-1970" })
+  ok("switched off: a confirmed sanctions hit still sets the stop signal", u2.killSignal === true && u2.scanStatus === "ADVERSE_FOUND" && sdk.calls.length === 0)
+  kandidaten = []
+  cirKenmerken = ["01.vbd.26.9.F.1300.1.26"]
+  const u3 = await performReputationScan({ type: "legal_entity", fullName: "Voorbeeld Vastgoed B.V.", company: "Voorbeeld Vastgoed B.V.", kvkNummer: "12345678" })
+  ok("switched off: a running bankruptcy of the company still stops", u3.killSignal === true && (u3.registerStops as { bron: string }[])[0].bron === "insolventie" && sdk.calls.length === 0)
+  cirKenmerken = []
+  const { POST: chat } = await import("../../app/api/chat/route")
+  const chatAntwoord = await chat(new Request("https://nonbancaireleningen.nl/api/chat", { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content: "Hallo" }] }) }) as never)
+  ok("switched off: the chat answers that it is not available and asks no model", chatAntwoord.status === 503 && sdk.calls.length === 0)
+
+  // From here the search by the AI is on, as it is when Olivier switches it on again.
+  process.env.AI_ACHTERGRONDCHECK = "aan"
 
   // 1. A paused turn is continued.
   kandidaten = []

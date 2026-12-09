@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk"
 import { NextRequest, NextResponse } from "next/server"
+import { aiChatAan } from "@/lib/ai-schakelaars"
 
 // ============================================================
 // STAP 1 - API KEY
@@ -39,6 +40,13 @@ Voorbeeldonderwerpen om op te nemen:
 -------------------------`
 
 export async function POST(req: NextRequest) {
+  // The chat is switched off (lib/ai-schakelaars.ts): nothing is sent to the model.
+  if (!aiChatAan()) {
+    return NextResponse.json(
+      { error: "De assistent is op dit moment niet beschikbaar. Neem contact met ons op via info@langefa.nl of (023) 517 31 00." },
+      { status: 503 }
+    )
+  }
   try {
     const { messages } = await req.json()
 

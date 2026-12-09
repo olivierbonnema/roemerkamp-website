@@ -185,6 +185,8 @@ async function main() {
   ok("no finding in a part is good, with the day of the check", is(m, 50, "goed", "1 december 2026"))
   m = oordeel({})
   ok("without an achtergrondcheck these checks say so", is(m, 49, "onbekend", "nog geen achtergrondcheck"))
+  m = oordeel({ aanvraag: { ...particulier, reputationScanResults: [{ subjectName: "x", result: { zonderAi: true, scanStatus: "REGISTERS_ONLY", detailedFindings: [] } }] } })
+  ok("a check from the registers alone is not 'nothing found on the internet'", is(m, 49, "onbekend", "alleen de registers") && is(m, 54, "onbekend"), toon(m, 49))
 
   /* ---------- seen before ---------- */
   ok("the same KvK number is the same company", gelijkAan(zakelijk, { kvkNummer: "1234 5678" }).includes("hetzelfde bedrijf"))

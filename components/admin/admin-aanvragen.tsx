@@ -14,6 +14,7 @@ import { KadasterDialog } from "@/components/admin/kadaster-dialog"
 import { GegevensDialog } from "@/components/admin/gegevens-dialog"
 import { ChecklijstDialog } from "@/components/admin/checklijst-dialog"
 import { AI_LEZEN_UIT_TEKST, aiLezenAan } from "@/lib/ai-lezen"
+import { AI_ZOEKEN_UIT_TEKST, aiZoekenAan } from "@/lib/ai-schakelaars"
 import { KIK_PRODUCT_VOLGORDE, KIK_PRODUCTEN, type KikProduct } from "@/lib/kik-producten"
 
 interface Aanvraag {
@@ -1417,7 +1418,9 @@ export function AdminAanvragen() {
                         <p className="text-sm font-medium font-sans text-gray-900">
                           {ca.reputationScanResult ? "Achtergrondcheck opnieuw" : ca.reputationScanStatus === "error" ? "Achtergrondcheck opnieuw" : "Achtergrondcheck"}
                         </p>
-                        <p className="text-xs text-gray-400 font-sans mt-0.5">OSINT-scan — elke persoon/bedrijf wordt <strong>apart</strong> gecheckt. Vul hieronder de gegevens aan (bijv. de volledige voornaam) voor een betrouwbaardere match.</p>
+                        {aiZoekenAan()
+                          ? <p className="text-xs text-gray-400 font-sans mt-0.5">Zoekt per persoon en per bedrijf <strong>apart</strong> in de registers en op internet. Vul hieronder de gegevens aan (bijv. de volledige voornaam) voor een betrouwbaardere match.</p>
+                          : <p data-ai-zoeken-uit className="text-xs text-gray-500 font-sans mt-0.5">{AI_ZOEKEN_UIT_TEKST} Elke persoon en elk bedrijf wordt <strong>apart</strong> nagekeken. De screening op sanctielijsten kost ongeveer 10 cent per naam.</p>}
                       </div>
                     </label>
                     {renderSubjectEditor()}

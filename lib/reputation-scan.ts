@@ -5,6 +5,8 @@ import { checkCuratele, ccbrPromptBlock, splitDutchName, splitSurnameField } fro
 import { checkInsolventie, checkInsolventieBedrijf, cirPromptBlock } from "@/lib/cir"
 import { pasStopsToe, registerStops } from "@/lib/register-oordeel"
 import { cleanSubject, deriveSubjects, type ScanSubject } from "@/lib/scan-subjects"
+import { aiZoekenAan } from "@/lib/ai-schakelaars"
+import { rapportZonderAi } from "@/lib/register-rapport"
 
 const anthropic = new Anthropic()
 
@@ -300,43 +302,10 @@ function extractJson(text: string): Record<string, unknown> | null {
   return null
 }
 
-/**
- * Run the OSINT reputation scan for a subject and return the parsed JSON result.
- * Storage-agnostic: it does NOT touch Firestore. Throws an Error with a
- * user-friendly (Dutch) message on known failures (credits, API key, overload).
- */
-export async function performReputationScan(subject: ScanSubject): Promise<Record<string, unknown>> {
-  const subjectBlock = buildSubjectBlock(subject)
-
-  // Het ingevulde achternaam-veld heeft voorrang: daar hoeven we niet te raden
-  // waar de voornamen ophouden, alleen het tussenvoegsel eraf te halen. Alleen
-  // als dat veld ontbreekt (losse check met één naamveld) raden we alsnog.
-  const naamVoorRegisters = subject.surname
-    ? splitSurnameField(subject.surname)
-    : splitDutchName(subject.fullName)
-
-  // Screen against the consolidated sanctions/PEP data set FIRST and hand the
-  // outcome to the model as fact. A web search cannot screen anyone (OFAC is a
-  // form, the EU list a download), so this is the part that makes Tier 5 real.
-  // Returns null when no key is configured — the scan then runs as before.
-  // Query the Centraal Curatele- en Bewindregister in parallel. Unlike the
-  // sanctions screening this is only meaningful for a natural person with a date
-  // of birth — the register matches on surname + date of birth and nothing else.
-  const [screening, curatele, insolventie] = await Promise.all([
-    screenSanctions(subject),
-    subject.type === "natural_person" && subject.dob
-      ? checkCuratele({ ...naamVoorRegisters, geboortedatum: subject.dob })
-      : Promise.resolve(null),
-    // The insolvency register knows persons and companies. A company is searched
-    // on its KvK number, or on its name when the number is missing (2026-12-09;
-    // before that a company never went through this register).
-    subject.type === "natural_person" && subject.dob
-      ? checkInsolventie({ ...naamVoorRegisters, geboortedatum: subject.dob })
-      : subject.type === "legal_entity"
-        ? checkInsolventieBedrijf({ kvkNummer: subject.kvkNummer, naam: subject.company || subject.fullName })
-        : Promise.resolve(null),
-  ])
-
+// The search on the internet with the model: the eight tiers of the prompt,
+// with what the registers answered given to the model as facts. Only called
+// when the switch is on (lib/ai-schakelaars.ts).
+async function zoekOpInternet(subject: ScanSubject, subjectBlock: string, screening: Awaited<ReturnType<typeof screenSanctions>>, curatele: Awaited<ReturnType<typeof checkCuratele>>, insolventie: Awaited<ReturnType<typeof checkInsolventie>>): Promise<Record<string, unknown>> {
   const messages: Anthropic.MessageParam[] = [{
     role: "user",
     content:
@@ -392,6 +361,53 @@ export async function performReputationScan(subject: ScanSubject): Promise<Recor
 
   const scanResult = extractJson(finalText)
   if (!scanResult) throw new Error("Model did not return valid JSON")
+  return scanResult
+}
+
+/**
+ * Run the OSINT reputation scan for a subject and return the parsed JSON result.
+ * Storage-agnostic: it does NOT touch Firestore. Throws an Error with a
+ * user-friendly (Dutch) message on known failures (credits, API key, overload).
+ */
+export async function performReputationScan(subject: ScanSubject): Promise<Record<string, unknown>> {
+  const subjectBlock = buildSubjectBlock(subject)
+
+  // Het ingevulde achternaam-veld heeft voorrang: daar hoeven we niet te raden
+  // waar de voornamen ophouden, alleen het tussenvoegsel eraf te halen. Alleen
+  // als dat veld ontbreekt (losse check met één naamveld) raden we alsnog.
+  const naamVoorRegisters = subject.surname
+    ? splitSurnameField(subject.surname)
+    : splitDutchName(subject.fullName)
+
+  // Screen against the consolidated sanctions/PEP data set FIRST and hand the
+  // outcome to the model as fact. A web search cannot screen anyone (OFAC is a
+  // form, the EU list a download), so this is the part that makes Tier 5 real.
+  // Returns null when no key is configured: the scan then runs as before.
+  // Query the Centraal Curatele- en Bewindregister in parallel. Unlike the
+  // sanctions screening this is only meaningful for a natural person with a date
+  // of birth: the register matches on surname + date of birth and nothing else.
+  const [screening, curatele, insolventie] = await Promise.all([
+    screenSanctions(subject),
+    subject.type === "natural_person" && subject.dob
+      ? checkCuratele({ ...naamVoorRegisters, geboortedatum: subject.dob })
+      : Promise.resolve(null),
+    // The insolvency register knows persons and companies. A company is searched
+    // on its KvK number, or on its name when the number is missing (2026-12-09;
+    // before that a company never went through this register).
+    subject.type === "natural_person" && subject.dob
+      ? checkInsolventie({ ...naamVoorRegisters, geboortedatum: subject.dob })
+      : subject.type === "legal_entity"
+        ? checkInsolventieBedrijf({ kvkNummer: subject.kvkNummer, naam: subject.company || subject.fullName })
+        : Promise.resolve(null),
+  ])
+
+  // With the search by the AI switched off nothing is sent to the model: the
+  // report is what the registers answered (Olivier, 2026-12-09). Before, a
+  // check without credit at the supplier failed and the registers were lost.
+  const scanResult = aiZoekenAan()
+    ? await zoekOpInternet(subject, subjectBlock, screening, curatele, insolventie)
+    : rapportZonderAi(subject, { sancties: screening, curatele, insolventie })
+
 
   // The stop signal of a register hit is set here, in code, and not left to the
   // model: a sanctions hit confirmed on the date of birth, a running curatele
@@ -504,20 +520,20 @@ export async function runBackgroundCheck(checkId: string): Promise<void> {
 // is complete and the same every time. BKR is named explicitly: a reader of an
 // "achtergrondcheck" could otherwise assume credit history was included.
 const STANDING_CHECKS_PERSON = [
-  "BKR-toetsing (kredietregistratie) — niet toegankelijk via open bronnen; opvragen via de eigen BKR-aansluiting of met toestemming van de aanvrager.",
-  "Centraal Insolventieregister — handmatig raadplegen op volledige naam en geboortedatum (insolventies.rechtspraak.nl); de zoekfunctie is niet automatisch te bevragen.",
-  "Centraal Curatele- en Bewindregister — handmatig controleren of betrokkene onder curatele of bewind staat; dit raakt de rechtsgeldigheid van de ondertekening.",
-  "AFM- en DNB-registers — handmatig raadplegen (vergunning-, waarschuwings- en boeteregister).",
-  "Identiteitsverificatie — geldig legitimatiebewijs controleren; de scan verifieert geen identiteit.",
-  "Kadaster — eigendom, hypotheken en beslagen op het onderpand opvragen.",
+  "BKR-toetsing (kredietregistratie): niet toegankelijk via open bronnen; opvragen via de eigen BKR-aansluiting of met toestemming van de aanvrager.",
+  "Centraal Insolventieregister: handmatig raadplegen op volledige naam en geboortedatum (insolventies.rechtspraak.nl); de zoekfunctie is niet automatisch te bevragen.",
+  "Centraal Curatele- en Bewindregister: handmatig controleren of betrokkene onder curatele of bewind staat; dit raakt de rechtsgeldigheid van de ondertekening.",
+  "AFM- en DNB-registers: handmatig raadplegen (vergunning-, waarschuwings- en boeteregister).",
+  "Identiteitsverificatie: geldig legitimatiebewijs controleren; de scan verifieert geen identiteit.",
+  "Kadaster: eigendom, hypotheken en beslagen op het onderpand opvragen.",
 ]
 
 const STANDING_CHECKS_ENTITY = [
-  "KvK-uittreksel — actuele en historische bestuurders, deponeringshistorie en insolventie-aantekeningen opvragen.",
-  "UBO-opgave — het UBO-register is sinds november 2022 niet openbaar; opvragen bij de onderneming of via KvK.",
-  "Centraal Insolventieregister — handmatig raadplegen op statutaire naam en KvK-nummer.",
-  "AFM- en DNB-registers — handmatig raadplegen op de onderneming en haar bestuurders.",
-  "Kadaster — eigendom, hypotheken en beslagen op het onderpand opvragen.",
+  "KvK-uittreksel: actuele en historische bestuurders, deponeringshistorie en insolventie-aantekeningen opvragen.",
+  "UBO-opgave: het UBO-register is sinds november 2022 niet openbaar; opvragen bij de onderneming of via KvK.",
+  "Centraal Insolventieregister: handmatig raadplegen op statutaire naam en KvK-nummer.",
+  "AFM- en DNB-registers: handmatig raadplegen op de onderneming en haar bestuurders.",
+  "Kadaster: eigendom, hypotheken en beslagen op het onderpand opvragen.",
 ]
 
 // Merge the standing checks into the model's own gaps, without duplicating a gap

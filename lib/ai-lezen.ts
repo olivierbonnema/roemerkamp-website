@@ -10,8 +10,9 @@
 // the hypotheekinformatie of the Kadaster (lib/kadaster-hypotheek.ts). A
 // document that needs the model is named as not read, without a failure.
 //
-// This switch is only about reading documents. The achtergrondcheck and the
-// chat on the site are not touched by it.
+// This switch is only about reading documents. The search on the internet in
+// the achtergrondcheck and the chat on the site have their own switches, off
+// since 2026-12-09: lib/ai-schakelaars.ts.
 //
 // To turn it on again: set AI_LEZEN_STANDAARD to true. The setting
 // AI_STUKKEN_LEZEN ("aan" or "uit") goes over it; the tests use that.
