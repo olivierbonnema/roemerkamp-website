@@ -19,8 +19,13 @@
 //     each phrase that belongs to it                  1 point, at most 6
 //     the file name says the same kind                2 points
 //     the first part names ANOTHER kind               minus 4 points
-//   The kind with the most points wins, when it has at least 6 points and at
-//   least 2 more than the next kind. Otherwise the answer is "not recognised".
+//     the text opens as a notary's deed ("verscheen
+//     voor mij") and the kind is never a deed         minus 4 points
+//   The kind with the most points wins, when it has at least 6 points (8 when
+//   no naming phrase stands in the first part) and at least 2 more than the
+//   next kind. Otherwise the answer is "not recognised". An agreement, a deed
+//   or another document in running text is never chosen without its naming
+//   phrase in the first part.
 //   A wrong kind is worse than no kind: a colleague can set the kind by hand
 //   (the window "Gegevens uit de stukken"), and what the rules miss shows up
 //   in the measurement (Beheer > Instellingen).
@@ -44,6 +49,18 @@
 //   Five dossiers are not all dossiers: the measurement in Beheer is there to
 //   find out how the rules do on the rest.
 //
+// VERSION 2 (2026-12-10), after a second try on 404 pdfs of twelve more
+//   dossiers. That try did show wrong kinds, about one in ten of what the
+//   rules recognised: a termsheet and a notary's settlement statement taken
+//   for a loan agreement, a deed of incorporation for a register of
+//   shareholders, a deed for a jaarrekening. What changed: those two documents
+//   got a kind and a rule of their own; a kind that is never a notary's deed
+//   loses points when the text opens as one; without a naming phrase in the
+//   first part a kind needs 8 points, and an agreement or deed is not chosen
+//   at all without it (general terms of a broker scored as a purchase
+//   agreement, a power of attorney as a deed of division); the deed of
+//   incorporation and the akte van levering got better phrases.
+//
 // Plain logic, no network, no database: testable (test/dossier/herkennen.test.ts).
 
 export interface Herkenning {
@@ -66,6 +83,16 @@ interface Regel {
   niet?: RegExp[]
   /** What the file name of such a document tends to hold. */
   naam?: RegExp
+  /** This kind is, or can be, a deed of a notary. Every other kind loses points when the text opens as a deed. */
+  akte?: boolean
+  /**
+   * Only chosen when a naming phrase stands in the first part. For agreements,
+   * deeds and other documents in running text: their words (koper, verkoper,
+   * notaris, rente) stand in many other documents too, so the words alone say
+   * too little. Not for forms and figures (a jaarrekening, a tax return, an
+   * extract), whose own words are telling enough.
+   */
+  titelNodig?: boolean
 }
 
 /** How much of the text counts as "the first part": about the cover and the first page. */
@@ -73,12 +100,17 @@ export const KOP_TEKENS = 3000
 /** No more of the text than this is looked at. */
 const MAX_TEKENS = 80_000
 export const DREMPEL = 6
+/** Without a naming phrase in the first part a kind has to earn more. */
+export const DREMPEL_ZONDER_TITEL = 8
 export const MARGE = 2
 const TITEL_VOORAAN = 5
 const TITEL_ELDERS = 2
 const MAX_KENMERKEN = 6
 const NAAM_PUNTEN = 2
 const NIET_PUNTEN = 4
+
+// How a deed of a notary opens: "Heden ... verscheen voor mij, mr. ..., notaris te ...".
+const AKTE_AANHEF = /\bversche(en|nen) voor mij\b/
 
 // "winst-en-verliesrekening", "winst- en verliesrekening", "winst en verliesrekening".
 const WV = "winst[- ]{1,2}en[- ]verlies"
@@ -101,7 +133,7 @@ const REGELS: Regel[] = [
     kenmerken: [/\bbelastbaar inkomen uit werk en woning\b/, /\bbox 1\b/, /\bbox 3\b/, /\bverzamelinkomen\b/, /\bpremie volksverzekeringen\b/, /\bheffingskorting(en)?\b/, /\b(zorgverzekeringswet|bijdrage zvw)\b/, /\beigen woning\b/, /\bfiscale? partner\b/, /\bbelastingdienst\b/],
     niet: [/\baangifte (vennootschaps|omzet)belasting\b/],
     // "IB 2023 ..." is how a return is usually named.
-    naam: /aangifte.?ib|ib.?aangifte|inkomstenbelasting|aanslag.?ib|\bib[ -]?(20)?\d\d\b/,
+    naam: /aangifte.?ib|ib.?aangifte|inkomstenbelasting|aanslag.?ib|\bib\b.{0,20}\b(20)?\d\d\b|\b20\d\d\b.{0,12}\bib\b/,
   },
   {
     soort: "property_appraisal",
@@ -159,30 +191,38 @@ const REGELS: Regel[] = [
     soort: "bank_statement",
     titel: [/\brekeningafschrift\b/, /\bdagafschrift\b/, /\btransactieoverzicht\b/, /\b(bij[- ]en afschrijvingen|af[- ]en bijschrijvingen)\b/],
     kenmerken: [/\biban\b/, /\b(vorig saldo|beginsaldo|saldo vorig afschrift)\b/, /\b(nieuw saldo|eindsaldo)\b/, /\b(boek|rente|valuta)datum\b/, /\btegenrekening\b/, /\b(incasso|ideal|overschrijving|betaalautomaat|geldautomaat)\b/, /\bbic\b/],
-    naam: /afsch|transacties/,
+    // Not a bare "afschrift": that is also what the copy of a deed is called.
+    naam: /(rekening|dag|bank|maand|jaar)afsch|transactie(s|overzicht)/,
   },
   {
     soort: "rental_agreement",
+    titelNodig: true,
     titel: [/\bhuurovereenkomst\b/, /\bhuurcontract\b/],
     kenmerken: [/\bverhuurder\b/, /\bhuurder\b/, /\bhuurprijs\b/, /\bhet gehuurde\b/, /\broz\b/, /\b(ingangsdatum|aangegaan voor de duur|voor de duur van)\b/, /\b(waarborgsom|bankgarantie)\b/, /\bservicekosten\b/, /\bopzeg(ging|termijn)\b/, /\b(indexering|huurprijsaanpassing)\b/],
-    niet: [/\btaxatie[- ]?rapport\b/, /\bjaarrekening\b/, /\bkoopovereenkomst\b/],
+    niet: [/\btaxatie[- ]?rapport\b/, /\bjaarrekening\b/, /\bkoopovereenkomst\b/, /\btaxateur\b/, /\bmarktwaarde\b/],
     naam: /huurovereenkomst|huurcontract/,
   },
   {
     soort: "purchase_agreement",
+    titelNodig: true,
     titel: [/\bkoopovereenkomst\b/, /\bkoopakte\b/, /\bkoopcontract\b/],
     kenmerken: [/\bverkoper\b/, /\bkoper\b/, /\bkoop(som|prijs)\b/, /\bontbindende voorwaarden?\b/, /\bnotaris\b/, /\b(eigendomsoverdracht|akte van levering|juridische levering)\b/, /\b(waarborgsom|bankgarantie)\b/, /\bnvm\b/, /\bkosten koper\b/, /\bfinancieringsvoorbehoud\b/],
-    niet: [/\btaxatie[- ]?rapport\b/, /\bhuurovereenkomst\b/],
+    niet: [/\btaxatie[- ]?rapport\b/, /\bhuurovereenkomst\b/, /\bnota van afrekening\b/],
     naam: /koopovereenkomst|koopakte|koopcontract/,
   },
   {
     soort: "loan_agreement",
+    titelNodig: true,
     titel: [/\bhypotheekakte\b/, /\bakte van (hypotheek|geldlening)\b/, /\b(overeenkomst van geldlening|geldleningsovereenkomst|leningsovereenkomst|kredietovereenkomst)\b/],
     kenmerken: [/\bhypotheekgever\b/, /\bhypotheekhouder\b/, /\b(geldgever|kredietgever|schuldeiser|uitlener)\b/, /\b(geldnemer|kredietnemer|schuldenaar|lener)\b/, /\bhoofdsom\b/, /\brente\b/, /\baflossing\b/, /\b(recht van hypotheek|pandrecht|zekerheid)\b/, /\bopeisbaar(heid)?\b/],
-    naam: /hypotheekakte|geldlening|leningsovereenkomst|kredietovereenkomst/,
+    // The proposal for a loan and the notary's bill for it are not the agreement.
+    niet: [/\bterm ?sheet\b/, /\bnota van afrekening\b/, /\bafrekening betreft\b/],
+    naam: /hypotheekakte|akte van hypotheek|geldlening|leningsovereenkomst|kredietovereenkomst/,
+    akte: true,
   },
   {
     soort: "energy_label",
+    titelNodig: true,
     titel: [/\benergielabel\b/],
     kenmerken: [/\bregistratienummer\b/, /\bgeldig tot\b/, /\b(ep[- ]online|energieprestatie)\b/, /\b(energie[- ]?index|primair fossiel energiegebruik)\b/, /\bopnamedatum\b/, /\b(energieadviseur|vakbekwaam)\b/],
     niet: [/\btaxatie[- ]?rapport\b/, /\bkoopovereenkomst\b/],
@@ -202,31 +242,39 @@ const REGELS: Regel[] = [
   },
   {
     soort: "articles_of_association",
-    titel: [/\bakte van (oprichting|statutenwijziging)\b/, /\bstatuten van\b/, /\bdoorlopende tekst\b/],
-    kenmerken: [/\b(statutaire )?zetel\b/, /\b(maatschappelijk|geplaatst) kapitaal\b/, /\balgemene vergadering\b/, /\bbestuur\b/, /\bnotaris\b/, /\baandelen\b/, /\bboekjaar\b/, /\bvertegenwoordiging\b/],
-    niet: [/\bjaarrekening\b/, /\buittreksel (uit het )?handelsregister\b/, /\bkvk[- ]nummer\b/, /\btaxatie[- ]?rapport\b/],
+    titelNodig: true,
+    titel: [/\bakte van (oprichting|statutenwijziging)\b/, /\boprichting (van (een |de )?)?(besloten|naamloze) vennootschap\b/, /\b(oprichting|statutenwijziging)\b.{0,200}\bversche(en|nen) voor mij\b/, /\bstatuten van\b/, /\bdoorlopende tekst\b/],
+    kenmerken: [/\b(statutaire )?zetel\b/, /\b(maatschappelijk|geplaatst) kapitaal\b/, /\balgemene vergadering\b/, /\bbestuur\b/, /\bnotaris\b/, /\baandelen\b/, /\bboekjaar\b/, /\bvertegenwoordiging\b/, /\boprichters?\b/, /\bcomparant(e|en)?\b/, /\bblokkeringsregeling\b/],
+    // Not "jaarrekening": the articles themselves have a chapter on it.
+    niet: [/\buittreksel (uit het )?handelsregister\b/, /\bkvk[- ]nummer\b/, /\btaxatie[- ]?rapport\b/],
     naam: /statuten|oprichting/,
+    akte: true,
   },
   {
     soort: "shareholder_register",
+    titelNodig: true,
     titel: [/\baandeelhoudersregister\b/, /\bregister van aandeelhouders\b/],
     kenmerken: [/\baandelen\b/, /\bnominaal\b/, /\bvolgestort\b/, /\baandeelhouders?\b/, /\bgenummerd\b/, /\bverkrijging\b/],
     naam: /aandeelhoudersregister/,
   },
   {
     soort: "ubo_statement",
+    titelNodig: true,
     titel: [/\bubo[- ](verklaring|formulier|uittreksel|opgave)\b/, /\bverklaring (uiteindelijk )?belanghebbenden?\b/],
-    kenmerken: [/\buiteindelijk belanghebbenden?\b/, /\bzeggenschap\b/, /\b(economisch )?belang\b/, /\bubo\b/, /\bwwft\b/],
+    kenmerken: [/\buiteindelijk belanghebbenden?\b/, /\bzeggenschap\b/, /\beconomisch belang\b/, /\bubo\b/, /\bwwft\b/, /\bpseudo[- ]ubo\b/],
+    niet: [/\bnota van afrekening\b/, /\b(declaratie|factuur)\b/, /\bafrekening betreft\b/],
     naam: /\bubo\b/,
   },
   {
     soort: "employer_statement",
+    titelNodig: true,
     titel: [/\bwerkgeversverklaring\b/],
     kenmerken: [/\bdienstverband\b/, /\bproeftijd\b/, /\bbruto jaarsalaris\b/, /\bintentieverklaring\b/, /\bloonbeslag\b/, /\bfunctie\b/],
     naam: /werkgeversverklaring/,
   },
   {
     soort: "employment_contract",
+    titelNodig: true,
     titel: [/\barbeidsovereenkomst\b/, /\barbeidscontract\b/],
     kenmerken: [/\bwerkgever\b/, /\bwerknemer\b/, /\bproeftijd\b/, /\b(salaris|loon)\b/, /\bfunctie\b/, /\bvakantiedagen\b/, /\bopzegtermijn\b/],
     niet: [/\bwerkgeversverklaring\b/, /\bsalarisspecificatie\b/],
@@ -246,6 +294,7 @@ const REGELS: Regel[] = [
   },
   {
     soort: "financial_forecast",
+    titelNodig: true,
     titel: [/\b(liquiditeits|exploitatie|omzet|resultaat)?(prognose|begroting)\b/, /\bforecast\b/],
     kenmerken: [/\b(geprognosticeerde?|verwachte? (omzet|resultaat))\b/, /\b(kasstroom|liquiditeit)\b/, /\b(uitgangspunten|aannames)\b/, /\bomzet\b/, /\bkosten\b/, /\bresultaat\b/],
     niet: [/\bjaarrekening\b/, /\btaxatie[- ]?rapport\b/, /\b(ondernemings|business|bedrijfs)plan\b/],
@@ -253,24 +302,28 @@ const REGELS: Regel[] = [
   },
   {
     soort: "business_plan",
+    titelNodig: true,
     titel: [/\b(ondernemings|business|bedrijfs)plan\b/],
     kenmerken: [/\bmarkt(analyse)?\b/, /\bconcurrent(ie|en)\b/, /\bdoelgroep\b/, /\bfinancieringsbehoefte\b/, /\bswot\b/, /\b(missie|visie)\b/, /\bprognose\b/],
     naam: /ondernemingsplan|businessplan|bedrijfsplan/,
   },
   {
     soort: "financing_proposal",
+    titelNodig: true,
     titel: [/\bfinancierings(opzet|memorandum|voorstel)\b/, /\binvesteringsbegroting\b/],
     kenmerken: [/\b(eigen inbreng|eigen middelen)\b/, /\btotale investering\b/, /\b(gevraagde financiering|financieringsbehoefte)\b/, /\bkoopsom\b/, /\bverbouwing(skosten)?\b/, /\bzekerheden\b/],
     naam: /financieringsopzet|financieringsmemorandum|investeringsbegroting/,
   },
   {
     soort: "pension_overview",
+    titelNodig: true,
     titel: [/\b(uniform )?pensioenoverzicht\b/, /\bmijn ?pensioenoverzicht\b/],
     kenmerken: [/\b(pensioenuitvoerders?|pensioenfonds)\b/, /\bouderdomspensioen\b/, /\bpartnerpensioen\b/, /\bpensioen(leeftijd|datum)\b/, /\bfactor a\b/, /\bsociale verzekeringsbank\b/, /\baow\b/, /\bpensioen bij\b/],
     naam: /pensioenoverz|\bupo\b/,
   },
   {
     soort: "insurance_policy",
+    titelNodig: true,
     titel: [/\bpolis(blad)?\b/, /\bverzekeringspolis\b/],
     kenmerken: [/\bverzekeringnemer\b/, /\bverzeker(d|de) (bedrag|som)\b/, /\bpremie\b/, /\bdekking\b/, /\bverzekeraar\b/, /\bpolisnummer\b/, /\beigen risico\b/],
     niet: [/\btaxatie[- ]?rapport\b/, /\bjaarrekening\b/],
@@ -278,12 +331,15 @@ const REGELS: Regel[] = [
   },
   {
     soort: "deed_of_division",
+    titelNodig: true,
     titel: [/\bakte van splitsing\b/, /\bsplitsingsakte\b/, /\bsplitsing in appartementsrechten\b/],
     kenmerken: [/\bappartementsrecht(en)?\b/, /\b(breukdeel|aandeel in de gemeenschap)\b/, /\bgemeenschappelijke (gedeelten|zaken)\b/, /\bnotaris\b/, /\b(splitsingsreglement|modelreglement)\b/, /\bvereniging van eigenaars\b/],
     naam: /splitsing/,
+    akte: true,
   },
   {
     soort: "vve_documents",
+    titelNodig: true,
     titel: [/\bvereniging van eigenaars\b/, /\bvve\b/],
     kenmerken: [/\b(mjop|meerjarenonderhoudsplan)\b/, /\breservefonds\b/, /\b(leden)?vergadering\b/, /\b(servicekosten|vve[- ]bijdrage)\b/, /\bnotulen\b/, /\bbegroting\b/, /\bappartementsrecht(en)?\b/],
     niet: [/\btaxatie[- ]?rapport\b/, /\bkoopovereenkomst\b/, /\b(akte van splitsing|splitsingsakte)\b/],
@@ -291,13 +347,16 @@ const REGELS: Regel[] = [
   },
   {
     soort: "prenuptial_agreement",
+    titelNodig: true,
     titel: [/\bhuwelijkse voorwaarden\b/, /\bpartnerschapsvoorwaarden\b/],
     kenmerken: [/\bnotaris\b/, /\bechtgeno(ot|te|ten)\b/, /\bgemeenschap van goederen\b/, /\b(verrekenbeding|verrekening)\b/, /\buitsluiting\b/],
     niet: [/\btaxatie[- ]?rapport\b/, /\bjaarrekening\b/],
     naam: /huwelijkse|huwelijksvoorwaarden/,
+    akte: true,
   },
   {
     soort: "divorce_settlement",
+    titelNodig: true,
     titel: [/\b(echtscheidings)?convenant\b/],
     kenmerken: [/\balimentatie\b/, /\bouderschapsplan\b/, /\bverdeling\b/, /\bechtscheiding\b/, /\bpensioenverevening\b/],
     naam: /convenant|echtscheiding/,
@@ -310,9 +369,35 @@ const REGELS: Regel[] = [
   },
   {
     soort: "tax_debt_arrangement",
+    titelNodig: true,
     titel: [/\bbetalingsregeling\b/],
     kenmerken: [/\bbelastingdienst\b/, /\btermijn(bedrag|en)\b/, /\b(belastingschuld|openstaande? (schuld|bedrag))\b/, /\buitstel van betaling\b/, /\binvordering\b/],
     naam: /betalingsregeling/,
+  },
+  {
+    // The portal reads an akte van levering with a rule of its own first
+    // (lib/akte-omschrijving.ts). This is for the ones that rule does not
+    // take, a draft for instance: recognised, not read.
+    soort: "akte_levering",
+    titelNodig: true,
+    titel: [/\bakte van levering\b/, /\blevering\b.{0,200}\bversche(en|nen) voor mij\b/],
+    kenmerken: [/\bverkoper\b/, /\bkoper\b/, /\bkoop(som|prijs)\b/, /\bkadastraal bekend\b/, /\bkwijting\b/, /\bkoopovereenkomst\b/, /\bnotaris\b/, /\b(overdracht|geleverd|levert)\b/, /\bkadaster\b/],
+    naam: /akte van levering|leveringsakte|\blevering\b/,
+    akte: true,
+  },
+  {
+    soort: "termsheet",
+    titelNodig: true,
+    titel: [/\bterm ?sheet\b/],
+    kenmerken: [/\b(geldgever|kredietgever|financier)\b/, /\b(geldnemer|kredietnemer|leningnemer)\b/, /\bhoofdsom\b/, /\brente\b/, /\blooptijd\b/, /\bzekerhe(id|den)\b/, /\b(afsluit|bemiddelings)(provisie|kosten|vergoeding)\b/, /\bvoorbehoud\b/, /\bonderpand\b/],
+    naam: /term ?sheet/,
+  },
+  {
+    soort: "settlement_statement",
+    titelNodig: true,
+    titel: [/\bnota van afrekening\b/, /\bafrekening betreft\b/, /\bafrekening (koper|verkoper|geldlening|hypotheek)\b/],
+    kenmerken: [/\bte betalen\b/, /\bte ontvangen\b/, /\bte verrekenen\b/, /\bkoopsom\b/, /\bnotaris(kantoor)?\b/, /\bkadastra(al|le) (recht|tarief)\b/, /\bhonorarium\b/, /\bderdengelden(rekening)?\b/, /\bdossiernummer\b/, /\bbtw\b/],
+    naam: /nota van afrekening|afrekening notaris|\bafrekening\b/,
   },
   // An identity document is nearly always a scan or a photo: only the name is left.
   { soort: "passport", titel: [], kenmerken: [], naam: /paspoort|identiteitskaart|identiteitsbewijs|rijbewijs|legitimatie/ },
@@ -345,7 +430,7 @@ export function normaliseer(tekst: string): string {
 // off, and the marks people put between words as spaces.
 const schoneNaam = (bestandsnaam: string) => bestandsnaam.toLowerCase().replace(/\.[a-z0-9]{2,5}$/, "").replace(/[_.+]+/g, " ")
 
-interface Stand { soort: string; score: number; treffers: string[] }
+interface Stand { soort: string; score: number; treffers: string[]; titelVooraan: boolean; titelNodig: boolean }
 
 function weeg(regel: Regel, kop: string, alles: string, naam: string): Stand {
   let score = 0
@@ -367,7 +452,9 @@ function weeg(regel: Regel, kop: string, alles: string, naam: string): Stand {
   else if (elders) { score += TITEL_ELDERS; treffers.unshift(elders[0]) }
   if (naam && regel.naam?.test(naam)) score += NAAM_PUNTEN
   for (const n of regel.niet ?? []) if (n.test(kop)) score -= NIET_PUNTEN
-  return { soort: regel.soort, score, treffers: treffers.map((t) => t.slice(0, 60)) }
+  // A jaarrekening, a register or an agreement between parties never opens as a deed of a notary.
+  if (!regel.akte && AKTE_AANHEF.test(kop)) score -= NIET_PUNTEN
+  return { soort: regel.soort, score, treffers: treffers.map((t) => t.slice(0, 60)), titelVooraan: !!vooraan && kenmerken > 0, titelNodig: !!regel.titelNodig }
 }
 
 /** Every kind with its points for this text, highest first. For the tests and for looking at what the rules do. */
@@ -394,7 +481,8 @@ export function herkenOpNaam(bestandsnaam: string): Herkenning | null {
 export function herkenStuk(tekst: string | null | undefined, bestandsnaam = ""): Herkenning | null {
   if (tekst && tekst.trim()) {
     const [eerste, tweede] = scores(tekst, bestandsnaam)
-    if (eerste && eerste.score >= DREMPEL && eerste.score - (tweede?.score ?? 0) >= MARGE) {
+    const genoeg = eerste && (eerste.titelVooraan ? eerste.score >= DREMPEL : !eerste.titelNodig && eerste.score >= DREMPEL_ZONDER_TITEL)
+    if (eerste && genoeg && eerste.score - (tweede?.score ?? 0) >= MARGE) {
       return { soort: eerste.soort, wijze: "regel", score: eerste.score, treffers: eerste.treffers.slice(0, 6) }
     }
   }

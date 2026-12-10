@@ -590,6 +590,21 @@ export const STUKSOORTEN: Stuksoort[] = [
     velden: [
     ],
   },
+  // Two kinds that came out of the real dossiers (2026-12-10): they are in
+  // nearly every dossier and were taken for a loan agreement by the rules
+  // (lib/stuk-herkennen.ts) as long as they had no kind of their own.
+  {
+    sleutel: "termsheet", naam: "Termsheet", volgorde: 88,
+    uitleg: "Term sheet or indicative offer of a lender: the proposed terms of a loan, not the signed agreement",
+    velden: [
+    ],
+  },
+  {
+    sleutel: "settlement_statement", naam: "Nota van afrekening", volgorde: 89,
+    uitleg: "Nota van afrekening: the settlement statement of a civil-law notary for a transfer or a mortgage",
+    velden: [
+    ],
+  },
   {
     sleutel: "application_summary", naam: "Aanvraagsamenvatting", volgorde: 90,
     uitleg: "Application form summary or intake form data (aanvraag-samenvatting)",
