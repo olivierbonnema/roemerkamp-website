@@ -61,6 +61,12 @@
 //   agreement, a power of attorney as a deed of division); the deed of
 //   incorporation and the akte van levering got better phrases.
 //
+// 2026-12-11, while the rule reader for the jaarrekening was tried on the same
+//   pdfs: a report that works out the income of an entrepreneur for a mortgage
+//   lender shows "jaarcijfers" and was taken for a jaarrekening. It now is no
+//   kind (three phrases under `niet`). On the 414 pdfs with text that changed
+//   the answer for that one document and for no other.
+//
 // Plain logic, no network, no database: testable (test/dossier/herkennen.test.ts).
 
 export interface Herkenning {
@@ -124,7 +130,9 @@ const REGELS: Regel[] = [
     kenmerken: [/\bbalans (per |op )?\d{1,2} [a-z]+ \d{4}\b/, new RegExp(`\\b${WV}rekening\\b`), /\b(samenstellings|controle|beoordelings)verklaring\b/, /\bgrondslagen voor (de )?(waardering|resultaatbepaling)\b/, /\bvaste activa\b/, /\bvlottende activa\b/, /\beigen vermogen\b/, /\bkortlopende schulden\b/, /\btoelichting op de (balans|jaarrekening)\b/, /\bresultaat (na|voor) belastingen\b/,
       // The same in an annual report written in English.
       /\bbalance sheet\b/, /\b(income statement|profit and loss account)\b/, /\bnotes to the (consolidated |company )?financial statements\b/, /\bcurrent liabilities\b/],
-    niet: [/\baangifte (vennootschaps|inkomsten|omzet)belasting\b/, /\b(kolommen|saldi)balans\b/, /\btussentijdse cijfers\b/, /\btaxatie[- ]?rapport\b/, /\b(prognose|begroting)\b/, /\buittreksel (uit het )?handelsregister\b/],
+    // The last three: a report that works out the income of an entrepreneur for a mortgage
+    // lender. It shows "jaarcijfers" of three years and is no jaarrekening (seen 2026-12-10).
+    niet: [/\baangifte (vennootschaps|inkomsten|omzet)belasting\b/, /\b(kolommen|saldi)balans\b/, /\btussentijdse cijfers\b/, /\btaxatie[- ]?rapport\b/, /\b(prognose|begroting)\b/, /\buittreksel (uit het )?handelsregister\b/, /\binkomensverklaring\b/, /\buw inkomen vastgesteld\b/, /\bnormen van de geldverstrekker\b/],
     naam: /jaarrekening|jaarstukken|jaarrapport|jaarcijfers|jaarverslag/,
   },
   {

@@ -181,16 +181,35 @@ export const STUKSOORTEN: Stuksoort[] = [
   {
     sleutel: "annual_accounts", naam: "Jaarrekening", volgorde: 20,
     uitleg: "Annual accounts (jaarrekening)",
+    // Read by rule when the document has text (lib/jaarrekening-lezen.ts, 2026-12-11), by the model otherwise.
+    // The names of the first nine keys are the ones the checklist (lib/checks/regels.ts) and earlier readings use.
     velden: [
       { sleutel: "company_name", naam: "Bedrijfsnaam", soort: "tekst", uitleg: "Name of the company" },
       { sleutel: "kvk_number", naam: "KvK-nummer", soort: "tekst", uitleg: "Chamber of Commerce number" },
       { sleutel: "fiscal_year", naam: "Boekjaar", soort: "tekst", uitleg: "Fiscal year (e.g., 2024)" },
+      { sleutel: "accountant", naam: "Accountant of administratiekantoor", soort: "tekst", uitleg: "Name of the accountant's or bookkeeper's office that prepared the accounts" },
+      { sleutel: "statement_type", naam: "Verklaring van de accountant", soort: "tekst", uitleg: "Kind of accountant's statement: Samenstellingsverklaring, Beoordelingsverklaring or Controleverklaring" },
+      { sleutel: "consolidated", naam: "Geconsolideerd", soort: "ja_nee", uitleg: "true when the figures are consolidated (group) figures" },
       { sleutel: "revenue", naam: "Omzet", soort: "bedrag", uitleg: "Total revenue (omzet) in EUR" },
+      { sleutel: "gross_margin", naam: "Brutomarge", soort: "bedrag", uitleg: "Gross margin (brutomarge) in EUR" },
       { sleutel: "operating_profit", naam: "Bedrijfsresultaat (EBIT)", soort: "bedrag", uitleg: "Operating profit (EBIT) in EUR" },
-      { sleutel: "interest_expenses", naam: "Rentelasten", soort: "bedrag", uitleg: "Interest expenses in EUR" },
-      { sleutel: "net_profit", naam: "Nettowinst", soort: "bedrag", uitleg: "Net profit after tax in EUR" },
+      { sleutel: "interest_expenses", naam: "Rentelasten", soort: "bedrag", uitleg: "Interest expenses in EUR, as a positive amount" },
+      { sleutel: "result_before_tax", naam: "Resultaat voor belastingen", soort: "bedrag", uitleg: "Result before tax in EUR" },
+      { sleutel: "net_profit", naam: "Resultaat na belastingen", soort: "bedrag", uitleg: "Net profit after tax in EUR" },
+      { sleutel: "balance_total", naam: "Balanstotaal", soort: "bedrag", uitleg: "Balance sheet total in EUR" },
       { sleutel: "total_equity", naam: "Eigen vermogen", soort: "bedrag", uitleg: "Total equity (eigen vermogen) in EUR" },
-      { sleutel: "total_liabilities", naam: "Vreemd vermogen", soort: "bedrag", uitleg: "Total liabilities (vreemd vermogen) in EUR" },
+      { sleutel: "provisions", naam: "Voorzieningen", soort: "bedrag", uitleg: "Provisions (voorzieningen) in EUR" },
+      { sleutel: "long_term_debt", naam: "Langlopende schulden", soort: "bedrag", uitleg: "Long-term liabilities in EUR" },
+      { sleutel: "short_term_debt", naam: "Kortlopende schulden", soort: "bedrag", uitleg: "Current liabilities in EUR" },
+      { sleutel: "total_liabilities", naam: "Vreemd vermogen", soort: "bedrag", uitleg: "Total liabilities (vreemd vermogen): balance sheet total less equity, in EUR" },
+      { sleutel: "cash", naam: "Liquide middelen", soort: "bedrag", uitleg: "Cash and cash equivalents in EUR" },
+      // The comparison column of the same document.
+      { sleutel: "previous_fiscal_year", naam: "Vorig boekjaar", soort: "tekst", uitleg: "The previous fiscal year shown for comparison (e.g., 2023)" },
+      { sleutel: "revenue_previous", naam: "Omzet vorig boekjaar", soort: "bedrag", uitleg: "Revenue of the previous fiscal year in EUR" },
+      { sleutel: "operating_profit_previous", naam: "Bedrijfsresultaat vorig boekjaar", soort: "bedrag", uitleg: "Operating profit of the previous fiscal year in EUR" },
+      { sleutel: "net_profit_previous", naam: "Resultaat na belastingen vorig boekjaar", soort: "bedrag", uitleg: "Net profit after tax of the previous fiscal year in EUR" },
+      { sleutel: "total_equity_previous", naam: "Eigen vermogen vorig boekjaar", soort: "bedrag", uitleg: "Equity at the end of the previous fiscal year in EUR" },
+      { sleutel: "balance_total_previous", naam: "Balanstotaal vorig boekjaar", soort: "bedrag", uitleg: "Balance sheet total at the end of the previous fiscal year in EUR" },
     ],
   },
   {

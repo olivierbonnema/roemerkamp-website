@@ -413,25 +413,48 @@ function achtergrond(ctx: Context, uit: Regels) {
 /* ---------- figures ---------- */
 
 function cijfers(ctx: Context, uit: Regels) {
-  const jaren = gelezen(ctx, "annual_accounts")
-    .map((s) => ({ jaar: tekstveld(s, "fiscal_year") || String(getal(veld(s, "fiscal_year")) ?? ""), ev: getal(veld(s, "total_equity")), vv: getal(veld(s, "total_liabilities")), winst: getal(veld(s, "net_profit")) }))
+  const stukken = gelezen(ctx, "annual_accounts")
+  const jaren = stukken
+    .map((s) => ({
+      jaar: tekstveld(s, "fiscal_year") || String(getal(veld(s, "fiscal_year")) ?? ""), ev: getal(veld(s, "total_equity")), vv: getal(veld(s, "total_liabilities")), winst: getal(veld(s, "net_profit")),
+      // What the rule reader was not sure of (lib/jaarrekening-lezen.ts): its sums did not come out, or a figure was not found.
+      onzeker: Array.isArray(s.letOp) ? str(s.letOp[0]) : "",
+      vorigJaar: tekstveld(s, "previous_fiscal_year"), vorigEv: getal(veld(s, "total_equity_previous")), vorigWinst: getal(veld(s, "net_profit_previous")),
+    }))
     .sort((x, y) => y.jaar.localeCompare(x.jaar))
   if (jaren.length === 0) return
   const namen = jaren.map((j) => j.jaar).filter(Boolean)
   uit.set(61, { uitkomst: "onbekend", tekst: `Jaarrekening gelezen${namen.length ? ` over ${opsomming(namen)}` : ""}. Of dit de jaren zijn die nodig zijn, beoordeel je zelf.` })
   const laatste = jaren[0]
+  // Figures that were not read with certainty are not judged: a wrong figure
+  // must not end as "goed". They stand with the document for a colleague to read.
+  if (laatste.onzeker) {
+    const tekst = `De jaarrekening${laatste.jaar ? ` van ${laatste.jaar}` : ""} is niet met zekerheid gelezen: ${laatste.onzeker}. Lees het stuk zelf.`
+    uit.set(62, { uitkomst: "onbekend", tekst })
+    uit.set(63, { uitkomst: "onbekend", tekst })
+    return
+  }
   if (laatste.ev !== null && laatste.vv !== null && laatste.ev + laatste.vv > 0) {
     uit.set(62, { uitkomst: "onbekend", tekst: `Eigen vermogen ${euro(laatste.ev)}, vreemd vermogen ${euro(laatste.vv)}, solvabiliteit ${pct((laatste.ev / (laatste.ev + laatste.vv)) * 100)}${laatste.jaar ? ` (jaarrekening ${laatste.jaar})` : ""}. Of dit genoeg is, beoordeel je zelf.` })
   }
+  // The years to look at for a loss: every jaarrekening that was read with
+  // certainty, and for the year before one of those, when its own jaarrekening
+  // is not there, the comparison column of the later one.
+  const zeker = jaren.filter((j) => !j.onzeker)
+  const kolom = zeker.filter((j) => j.vorigJaar && j.vorigWinst !== null && !jaren.some((x) => x.jaar === j.vorigJaar)).map((j) => ({ jaar: j.vorigJaar, winst: j.vorigWinst }))
+  const reeks = [...zeker.map((j) => ({ jaar: j.jaar, winst: j.winst })), ...kolom.filter((k, i) => kolom.findIndex((x) => x.jaar === k.jaar) === i)].sort((x, y) => y.jaar.localeCompare(x.jaar))
   const zorgen: string[] = []
   if (laatste.ev !== null && laatste.ev < 0) zorgen.push(`negatief eigen vermogen (${euro(laatste.ev)}) in ${laatste.jaar || "het laatste jaar"}`)
-  const verlies = jaren.filter((j) => j.winst !== null && j.winst < 0)
+  const verlies = reeks.filter((j) => j.winst !== null && j.winst < 0)
   if (verlies.length >= 2) zorgen.push(`verlies in ${opsomming(verlies.map((j) => j.jaar || "een jaar"))}`)
-  else if (verlies.length === 1 && jaren.length === 1) zorgen.push(`verlies in ${verlies[0].jaar || "het enige gelezen jaar"}`)
-  if (laatste.ev !== null || jaren.some((j) => j.winst !== null)) {
+  else if (verlies.length === 1 && reeks.length === 1) zorgen.push(`verlies in ${verlies[0].jaar || "het enige gelezen jaar"}`)
+  if (laatste.ev !== null || reeks.some((j) => j.winst !== null)) {
+    const over = zeker.map((j) => j.jaar).filter(Boolean)
+    const erbij = kolom.map((k) => k.jaar).filter((j, i, a) => a.indexOf(j) === i)
+    const jarenTekst = over.length ? ` (${opsomming(over)}${erbij.length ? `, met de vergelijkende cijfers van ${opsomming(erbij)}` : ""})` : ""
     uit.set(63, zorgen.length
       ? { uitkomst: "let_op", tekst: `Volgens de gelezen jaarrekening: ${opsomming(zorgen)}.` }
-      : { uitkomst: "goed", tekst: `Geen negatief eigen vermogen en geen verlies jaar op jaar in de gelezen jaarrekening${namen.length ? ` (${opsomming(namen)})` : ""}.` })
+      : { uitkomst: "goed", tekst: `Geen negatief eigen vermogen en geen verlies jaar op jaar in de gelezen jaarrekening${jarenTekst}.` })
   }
 }
 
