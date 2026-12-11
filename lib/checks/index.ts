@@ -34,6 +34,11 @@
 //     Stukken    the documents in the dossier folder. Reading is started from
 //                here (app/api/admin/trigger-analysis) and followed until it
 //                is done; the window with what was read opens from here.
+//                How one document is measured, recognised and read is at the
+//                top of lib/dossier-uitlezen.ts. A jaarrekening with text is
+//                read by rule (lib/jaarrekening-lezen.ts): its figures fill
+//                checks 61 to 63. Figures the rule was not sure of are shown
+//                and not judged.
 //     Kadaster   opens the window of the Kadaster. Nothing is ordered from
 //                the list: every order keeps its own click in that window.
 //     Later      the KvK and the search on the internet.

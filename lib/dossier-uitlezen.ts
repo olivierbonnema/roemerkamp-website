@@ -16,6 +16,19 @@
 //     off keeps what it had;
 //   - a run stops taking on new documents when its time is nearly up and says
 //     how many are left; the next run picks those up.
+//
+// THE LAYERS OF ONE DOCUMENT (the plan is on the wiki page Tech/Beoordeling Aanvraag)
+//   1. Measure: is there text, how much, how many pages (a pdf without text is a scan).
+//   2. Recognise: which kind of document, by fixed rules on the text and the
+//      file name (lib/stuk-herkennen.ts). A colleague can set the kind by hand.
+//   3. Read by rule, for the kinds that have a rule reader, without the model:
+//        akte van levering        lib/akte-omschrijving.ts
+//        hypotheekinformatie      lib/kadaster-hypotheek.ts
+//        jaarrekening             lib/jaarrekening-lezen.ts (2026-12-11)
+//      A rule reader checks its own answer where it can (a jaarrekening by
+//      its sums) and says what it is not sure of (`letOp` on the record).
+//   4. Read by the model, for everything else, when that is switched on
+//      (lib/ai-lezen.ts). Switched off: the document is named as not read.
 
 import { adminDb } from "@/lib/firebase-admin"
 import { downloadFile, getMsToken, listFolderFiles } from "@/lib/onedrive-direct"
@@ -28,6 +41,7 @@ import { isHypotheekinformatie, leesHypotheekinformatie } from "@/lib/kadaster-h
 import { gevuld, leesStuk, schoonVelden, soortUitNaam, MAX_AFBEELDING_BYTES, MAX_SCAN_BYTES, MAX_SCAN_PAGINAS, STUK_VERSIE, type Bron, type StukUitkomst } from "@/lib/stuk-lezen"
 import { STUKSOORT, toonLijst, toonWaarde, type Veldwaarde } from "@/lib/stuksoorten"
 import { herkenStuk } from "@/lib/stuk-herkennen"
+import { JAARREKENING_VERSIE, jaarrekeningVelden, leesJaarrekening } from "@/lib/jaarrekening-lezen"
 
 export const STUKKEN = "stukken"
 export const MAX_STUKKEN = 60
@@ -81,6 +95,12 @@ export interface StukRecord {
   ingekort?: boolean
   // Read by rule, and this is what the rule was not sure of.
   letOp?: string[]
+  // Read by rule: things to know about the document that are no doubt about
+  // the reading ("only a balance sheet", "amounts were in thousands").
+  opmerkingen?: string[]
+  // Read by a rule reader that has versions of its own (the jaarrekening): the
+  // version that read it. A record of an older version is read again.
+  regelVersie?: number
   model?: string
   // niet_gelezen
   reden?: NietGelezenReden
@@ -144,8 +164,11 @@ export interface Lezer {
 /**
  * Reads one file and returns its record. Never throws. `stop` is set when the
  * model cannot be asked at all, so the caller does not try the next document.
+ * `metDeHand`: the kind a colleague set for this document by hand ("" for
+ * "none of the kinds"). It decides which rule reader gets the document, over
+ * what the rules recognise.
  */
-export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ record: StukRecord; stop?: string; aiFout?: boolean }> {
+export async function leesBestandUit(file: Keuze, lezer: Lezer, metDeHand?: string): Promise<{ record: StukRecord; stop?: string; aiFout?: boolean }> {
   const nu = lezer.nu ?? Date.now
   // `extra`: what was measured and which kind it is. Filled as soon as the
   // file is open and kept with whatever the record becomes.
@@ -205,6 +228,32 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
       return { record: { ...basis, status: "gelezen", soort: "kadaster_hypotheek", zekerheid: 1, velden, wijze: "regel", ...(info.zeker ? {} : { letOp: info.waarom }), gelezenOp: nu(), ...extra } }
     }
   }
+  // A jaarrekening with text is read by rule (lib/jaarrekening-lezen.ts): the
+  // figures by the names of their lines, checked by the sums of the bookkeeping
+  // itself. Sure of its sums: that is the reading. Not sure: the model reads
+  // the document when it is there to ask; otherwise what the rule found is
+  // kept and the record says what does not add up. null: the rule found no
+  // statements at all, and the document goes on as any other.
+  {
+    const soort = metDeHand !== undefined ? metDeHand : bekend || extra.herkend?.soort
+    if ("tekst" in bron.bron && soort === "annual_accounts") {
+      // The rules are new and jaarrekeningen come in many shapes: whatever goes
+      // wrong in them, this document goes on as one the rule could not read.
+      let jr: ReturnType<typeof leesJaarrekening> = null
+      try { jr = leesJaarrekening(bron.bron.tekst) } catch (err) {
+        console.error("[dossier-uitlezen] the rule reader for the jaarrekening failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown")
+      }
+      if (jr && (jr.zeker || lezer.zonderAi || !aiLezenAan())) {
+        const velden = schoonVelden(STUKSOORT.annual_accounts, jaarrekeningVelden(jr))
+        return {
+          record: {
+            ...basis, status: "gelezen", soort: "annual_accounts", zekerheid: 1, velden, wijze: "regel", regelVersie: JAARREKENING_VERSIE,
+            ...(jr.waarom.length ? { letOp: jr.waarom } : {}), ...(jr.opmerkingen.length ? { opmerkingen: jr.opmerkingen } : {}), gelezenOp: nu(), ...extra,
+          },
+        }
+      }
+    }
+  }
   // Everything else needs the model. Switched off (lib/ai-lezen.ts): the
   // document is named as not read, which is no failure, and a run after the
   // switch is on again reads it.
@@ -218,9 +267,15 @@ export async function leesBestandUit(file: Keuze, lezer: Lezer): Promise<{ recor
   }
 }
 
-/** Whether a record still stands for this file: read, with these kinds, and the file has not changed. */
+/**
+ * Whether a record still stands for this file: read, with these kinds, and the
+ * file has not changed. A jaarrekening read by an older version of its rules
+ * does not stand: reading it again costs nothing.
+ */
 export function nogGeldig(r: StukRecord | null | undefined, file: { name: string; size: number }): r is StukRecord {
-  return !!r && r.status === "gelezen" && r.versie === STUK_VERSIE && r.grootte === file.size && r.naam === file.name
+  if (!r || r.status !== "gelezen" || r.versie !== STUK_VERSIE || r.grootte !== file.size || r.naam !== file.name) return false
+  if (r.wijze === "regel" && r.soort === "annual_accounts" && r.regelVersie !== JAARREKENING_VERSIE) return false
+  return true
 }
 
 /**
@@ -334,7 +389,9 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
       while (volgende < teLezen.length) {
         if (stop || nu() - start > (opties.budgetMs ?? BUDGET_MS)) return
         const file = teLezen[volgende++]
-        const uit = await leesBestandUit(file, lezer)
+        // The kind a colleague set by hand stays, whatever the rules say now, and decides which rule reader reads it.
+        const eerder = bestaand.get(recordId(file.id))?.herkend
+        const uit = await leesBestandUit(file, lezer, eerder?.wijze === "hand" ? eerder.soort : undefined)
         // "The model cannot be asked at all" says nothing about this
         // document: it is not recorded, so the next run tries it again.
         if (uit.stop) { stop = uit.stop; continue }
@@ -346,8 +403,6 @@ export async function leesDossierUit(aanvraagId: string, opties: { nu?: () => nu
           if (aiFouten >= OPGEVEN_NA && aiGelezen === 0) { stop = uit.record.uitleg || NIET_GELEZEN_TEKST.ai; continue }
         } else if (uit.record.wijze === "tekst" || uit.record.wijze === "scan" || uit.record.wijze === "afbeelding") aiGelezen++
         af.add(file.id)
-        // The kind a colleague set by hand stays, whatever the rules say now.
-        const eerder = bestaand.get(recordId(file.id))?.herkend
         if (eerder?.wijze === "hand") uit.record.herkend = eerder
         records.set(recordId(file.id), uit.record)
         if (uit.record.status === "gelezen") nieuwGelezen++

@@ -119,7 +119,7 @@ export function StukkenMeting() {
             data-meting-alle
             onClick={alle}
             disabled={!data || !!loop || data.dossiers.length === 0}
-            title="Leest de dossiermap van elke aanvraag opnieuw na, zonder AI. Dit kost niets. De stukken worden gemeten en herkend; er wordt niets aan veranderd."
+            title="Leest de dossiermap van elke aanvraag opnieuw na, zonder AI. Dit kost niets. De stukken worden gemeten en herkend, en een jaarrekening met tekst wordt gelezen. Aan de stukken zelf verandert niets."
             className="px-4 py-2 text-sm font-medium rounded-lg border border-[#1E3A5F] text-[#1E3A5F] hover:bg-[#1E3A5F] hover:text-white transition-colors disabled:opacity-50"
           >
             {loop ? `Dossier ${loop.nu} van ${loop.van}` : "Alle dossiers nalopen"}
@@ -169,6 +169,7 @@ export function StukkenMeting() {
                       <th className="py-1.5 font-medium">Soort stuk</th>
                       <th className="py-1.5 font-medium text-right w-24">Aantal</th>
                       <th className="py-1.5 font-medium text-right w-40">Waarvan scan of foto</th>
+                      <th className="py-1.5 font-medium text-right w-44">Gelezen met regels</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -177,13 +178,14 @@ export function StukkenMeting() {
                         <td className="py-1.5 text-gray-900">{s.naam}</td>
                         <td className="py-1.5 text-right text-gray-900">{s.aantal}</td>
                         <td className="py-1.5 text-right text-gray-600">{s.zonderTekst}</td>
+                        <td className="py-1.5 text-right text-gray-600" data-meting-gelezen={s.gelezen || 0} data-meting-niet-zeker={s.nietZeker || 0}>{s.gelezen ? `${s.gelezen}${s.nietZeker ? `, waarvan ${s.nietZeker} niet zeker` : ""}` : ""}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
               <p className="text-xs font-sans text-gray-400 mt-3">
-                De regels zijn een eerste versie. Een verkeerde soort verbeter je per aanvraag in de Checklijst, bij Stukken, Gegevens bekijken.
+                De regels zijn een eerste versie. Een verkeerde soort verbeter je per aanvraag in de Checklijst, bij Stukken, Gegevens bekijken. Gelezen met regels: het portaal heeft de gegevens zelf uit het stuk gehaald, zonder AI. Niet zeker: de regel zegt erbij wat niet klopt, lees dat stuk zelf.
               </p>
             </>
           )}

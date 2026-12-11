@@ -470,6 +470,107 @@ async function main() {
     ok("an ordinary run after it reads those documents with the model", sdk.calls.length > 0 && record("g1")?.status === "gelezen" && record("g1")?.herkend?.soort === "annual_accounts" && record("g1")?.meting?.vorm === "pdf", `${sdk.calls.length} ${record("g1")?.status}`)
   }
 
+  /* ---------- a jaarrekening read by rule (lib/jaarrekening-lezen.ts) ---------- */
+  {
+    // Made up, in the shape of a real one: lines of figures that add up.
+    const CIJFERS = (totaalPassiva = "325.000 275.000") => `PDF:Jaarrapport 2025
+Bakkerij Voorbeeld B.V.
+Aan de directie van Bakkerij Voorbeeld B.V.
+Samenstellingsverklaring van de accountant
+De vennootschap is geregistreerd bij de Kamer van Koophandel onder nummer 00000012.
+Balans per 31 december 2025
+Activa 31-12-2025 31-12-2024
+Vaste activa
+Materiële vaste activa 225.000 205.000
+Vlottende activa
+Vorderingen 55.000 58.000
+Liquide middelen 45.000 12.000
+100.000 70.000
+Totaal activa 325.000 275.000
+Passiva 31-12-2025 31-12-2024
+Eigen vermogen
+Geplaatst kapitaal 18.000 18.000
+Overige reserves 132.000 87.000
+150.000 105.000
+Langlopende schulden
+Schulden aan kredietinstellingen 100.000 108.000
+Kortlopende schulden
+Overlopende passiva 75.000 62.000
+Totaal passiva ${totaalPassiva}
+Winst-en-verliesrekening over 2025
+2025 2024
+Netto-omzet 640.000 590.000
+Som der kosten 575.000 550.000
+Bedrijfsresultaat 65.000 40.000
+Rentelasten en soortgelijke kosten -5.000 -6.000
+Resultaat voor belastingen 60.000 34.000
+Vennootschapsbelasting 15.000 8.000
+Resultaat na belastingen 45.000 26.000
+Toelichting op de jaarrekening
+`
+    const dossier = (inhoud: string): Bestand[] => [
+      { id: "j1", name: "document 7.pdf", inhoud },
+      { id: "j2", name: "brief.pdf", inhoud: "PDF:Geachte heer Jansen, hierbij ontvangt u de gevraagde stukken. Met vriendelijke groet, het kantoor." },
+    ]
+    process.env.AI_STUKKEN_LEZEN = "uit"
+    await seed(); map = dossier(CIJFERS())
+    sdk.calls = []
+    await leesDossierUit("a1")
+    const v = () => (record("j1")?.velden || {}) as Record<string, unknown>
+    eq("a jaarrekening with text is read by rule, with the model off and nothing sent to it", [sdk.calls.length, record("j1")?.status, record("j1")?.soort, record("j1")?.wijze, record("j1")?.regelVersie, record("j1")?.letOp, record("j1")?.herkend?.wijze, record("j1")?.meting?.vorm], [0, "gelezen", "annual_accounts", "regel", 1, undefined, "regel", "pdf"])
+    eq("its fields: the company, the year, the figures of this year and of last year", [v().company_name, v().kvk_number, v().fiscal_year, v().statement_type, v().revenue, v().operating_profit, v().interest_expenses, v().result_before_tax, v().net_profit, v().balance_total, v().total_equity, v().long_term_debt, v().short_term_debt, v().total_liabilities, v().cash, v().previous_fiscal_year, v().net_profit_previous, v().total_equity_previous], ["Bakkerij Voorbeeld B.V.", "00000012", "2025", "Samenstellingsverklaring", 640000, 65000, 5000, 60000, 45000, 325000, 150000, 100000, 75000, 175000, 45000, "2024", 26000, 105000])
+    eq("the other document stays as it was: not read, the model is off", [record("j2")?.status, record("j2")?.reden], ["niet_gelezen", "ai_uit"])
+    eq("the aanvraag counts it as a document with data", [aanvraag().analysisStatus, aanvraag().documentsExtracted], ["data_ready", 1])
+    eq("the measurement counts it as read by rule", telStukken(records()).perSoort.map((x) => [x.naam, x.aantal, x.gelezen, x.nietZeker]), [["Jaarrekening", 1, 1, 0]])
+    const blok = stukBlok(record("j1")!)
+    ok("the window shows it as read without the model, under the Dutch names", !!blok && blok.zonderAi && blok.opmerkingen.length === 0 && blok.rijen.some((r) => r.naam === "Omzet" && /640\.000/.test(r.waarde)) && blok.rijen.some((r) => r.naam === "Resultaat na belastingen vorig boekjaar"), JSON.stringify(blok).slice(0, 300))
+
+    // A second run reads nothing again; a new version of the rules does.
+    const eerste = record("j1")?.gelezenOp
+    await leesDossierUit("a1")
+    eq("a second run leaves the record as it is", record("j1")?.gelezenOp, eerste)
+    await fakeDb.collection("aanvragen/a1/stukken").doc("j1").set({ ...record("j1"), regelVersie: 0, velden: { revenue: 1 } } as never)
+    await leesDossierUit("a1")
+    eq("a record of an older version of the rules is read again", [record("j1")?.regelVersie, v().revenue], [1, 640000])
+
+    // What does not add up is kept and said.
+    await seed(); map = dossier(CIJFERS("335.000 275.000"))
+    await leesDossierUit("a1")
+    eq("sums that do not come out: still read, with what is wrong", [record("j1")?.status, record("j1")?.wijze, (record("j1")?.letOp || []).length > 0, /niet gelijk/.test((record("j1")?.letOp || [])[0] || ""), v().revenue], ["gelezen", "regel", true, true, 640000])
+    ok("and the window says to read the document itself", (stukBlok(record("j1")!)?.opmerkingen || []).some((o) => /^Let op: het totaal van de activa/.test(o) && /Lees het stuk zelf\.$/.test(o)))
+    eq("the measurement counts it as read by rule and not sure", telStukken(records()).perSoort.map((x) => [x.naam, x.gelezen, x.nietZeker]), [["Jaarrekening", 1, 1]])
+
+    // With the model on: sure of its sums, the rule reads and the model is not asked for this document.
+    process.env.AI_STUKKEN_LEZEN = "aan"
+    await seed(); map = dossier(CIJFERS())
+    sdk.calls = []
+    await leesDossierUit("a1")
+    eq("with the model on a jaarrekening that adds up is still read by rule", [record("j1")?.wijze, record("j1")?.regelVersie, sdk.calls.length], ["regel", 1, 1])
+    // Not sure: the model reads it.
+    await seed(); map = dossier(CIJFERS("335.000 275.000"))
+    sdk.calls = []
+    await leesDossierUit("a1")
+    eq("with the model on a jaarrekening that does not add up goes to the model", [record("j1")?.wijze, record("j1")?.regelVersie, sdk.calls.length], ["tekst", undefined, 2])
+    // A run that only measures keeps what the rule found, model or not.
+    await seed(); map = dossier(CIJFERS("335.000 275.000"))
+    sdk.calls = []
+    await leesDossierUit("a1", { zonderAi: true })
+    eq("a run without the model keeps the reading by rule and its doubt", [record("j1")?.wijze, (record("j1")?.letOp || []).length > 0, sdk.calls.length], ["regel", true, 0])
+
+    // The kind a colleague set by hand decides.
+    process.env.AI_STUKKEN_LEZEN = "uit"
+    await seed(); map = dossier(CIJFERS())
+    await leesDossierUit("a1")
+    await fakeDb.collection("aanvragen/a1/stukken").doc("j1").set({ ...record("j1"), herkend: { soort: "", wijze: "hand", door: "beheer@beheer.test", op: 1 }, regelVersie: 0 } as never)
+    await leesDossierUit("a1")
+    eq("set by hand to 'none of the kinds': not read as a jaarrekening", [record("j1")?.status, record("j1")?.reden, record("j1")?.herkend?.wijze], ["niet_gelezen", "ai_uit", "hand"])
+    await fakeDb.collection("aanvragen/a1/stukken").doc("j2").set({ ...record("j2"), herkend: { soort: "annual_accounts", wijze: "hand", door: "beheer@beheer.test", op: 1 } } as never)
+    await leesDossierUit("a1")
+    eq("set by hand to jaarrekening, and no statements in it: nothing is made up", [record("j2")?.status, record("j2")?.herkend?.soort], ["niet_gelezen", "annual_accounts"])
+    // As the tests before this block left it.
+    process.env.AI_STUKKEN_LEZEN = "aan"
+  }
+
   /* ---------- deleting the aanvraag ---------- */
   await seed()
   await leesDossierUit("a1")

@@ -47,6 +47,8 @@ export function stukBlok(r: StukRecord): StukBlok | null {
   const opmerkingen: string[] = []
   if (r.wijze === "scan" || r.wijze === "afbeelding") opmerkingen.push(`Dit is een ${r.wijze === "scan" ? "scan" : "foto"}. De AI heeft het stuk zelf bekeken; leg de gegevens naast het stuk.`)
   for (const w of r.letOp ?? []) opmerkingen.push(`Let op: ${w}. Lees het stuk zelf.`)
+  // Good to know, and no doubt about the reading.
+  for (const w of r.opmerkingen ?? []) opmerkingen.push(`${w.charAt(0).toUpperCase()}${w.slice(1)}.`)
   if (r.ingekort) opmerkingen.push("Het stuk is lang. Alleen het eerste deel is gelezen.")
   if (typeof r.zekerheid === "number" && r.zekerheid < 0.6 && r.wijze !== "naam") opmerkingen.push("De AI is niet zeker van het soort stuk.")
   if (soort.velden.length > 0 && rijen.length === 0) opmerkingen.push("Er zijn geen gegevens in dit stuk gevonden.")

@@ -55,7 +55,7 @@ function Blok({ blok }: { blok: StukBlok }) {
   return (
     <section data-stuk={blok.id} className="border border-gray-200 rounded-xl bg-white px-5 py-4">
       <h4 className="text-[15px] font-semibold font-sans text-[#1E3A5F]">{blok.titel}</h4>
-      <p className="text-xs font-sans text-gray-400 mb-2 break-words">{blok.bestand}{blok.zonderAi ? ", letterlijk uit het stuk gehaald zonder AI" : ""}</p>
+      <p className="text-xs font-sans text-gray-400 mb-2 break-words">{blok.bestand}{blok.zonderAi ? ", met vaste regels uit het stuk gehaald, zonder AI" : ""}</p>
       {blok.opmerkingen.map((o) => (
         <p key={o} data-opmerking className="text-xs font-sans text-amber-700 mb-1.5">{o}</p>
       ))}
@@ -241,7 +241,7 @@ export function GegevensDialog({ aanvraagId, naam, onClose, onGestart }: { aanvr
                       {lijst.length} {lijst.length === 1 ? "stuk" : "stukken"}: van {metSoort} is de soort bekend, van {lijst.length - metSoort} niet. {zonderTekst === 0 ? "Geen scans of foto's." : `${zonderTekst} ${zonderTekst === 1 ? "is een scan of foto" : "zijn een scan of foto"}; daar kan een regel niets uit lezen.`}
                     </p>
                     {o.aiUit.length > 0 && (
-                      <p data-ai-uit className="text-xs font-sans text-gray-500 mt-1">Het lezen door de AI staat uit. Het portaal herkent de soort met vaste regels en leest zelf alleen de akte van levering en de hypotheekinformatie van het Kadaster. Klopt een soort niet, kies dan de juiste.</p>
+                      <p data-ai-uit className="text-xs font-sans text-gray-500 mt-1">Het lezen door de AI staat uit. Het portaal herkent de soort met vaste regels en leest zelf de jaarrekening, de akte van levering en de hypotheekinformatie van het Kadaster. Andere stukken worden niet gelezen. Klopt een soort niet, kies dan de juiste.</p>
                     )}
                   </div>
                   <ul>

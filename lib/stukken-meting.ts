@@ -46,8 +46,12 @@ export interface Meting {
   stukken: number
   vorm: Record<Vorm, number>
   bekend: Record<Bekend, number>
-  /** Per kind: how many, and how many of those are a scan or a photo. Most first. */
-  perSoort: { soort: string; naam: string; aantal: number; zonderTekst: number }[]
+  /**
+   * Per kind: how many, and how many of those are a scan or a photo. Most
+   * first. `gelezen`: read by a rule reader, without the model (the second
+   * layer); `nietZeker`: of those, where the rule said what it was not sure of.
+   */
+  perSoort: { soort: string; naam: string; aantal: number; zonderTekst: number; gelezen: number; nietZeker: number }[]
   /** The documents whose kind is not known: with text (a rule could be written) or without. */
   onbekend: { metTekst: number; zonderTekst: number }
 }
@@ -55,7 +59,7 @@ export interface Meting {
 export function telStukken(records: StukRecord[]): Meting {
   const vorm: Record<Vorm, number> = { tekst: 0, scan: 0, foto: 0, onbekend: 0 }
   const bekend: Record<Bekend, number> = { gelezen: 0, regel: 0, naam: 0, hand: 0, onbekend: 0 }
-  const per = new Map<string, { aantal: number; zonderTekst: number }>()
+  const per = new Map<string, { aantal: number; zonderTekst: number; gelezen: number; nietZeker: number }>()
   const onbekend = { metTekst: 0, zonderTekst: 0 }
   let stukken = 0
   for (const r of records) {
@@ -71,9 +75,13 @@ export function telStukken(records: StukRecord[]): Meting {
       else onbekend.zonderTekst++
       continue
     }
-    const p = per.get(s.soort) || { aantal: 0, zonderTekst: 0 }
+    const p = per.get(s.soort) || { aantal: 0, zonderTekst: 0, gelezen: 0, nietZeker: 0 }
     p.aantal++
     if (zonder) p.zonderTekst++
+    if (r.status === "gelezen" && r.wijze === "regel" && r.soort === s.soort) {
+      p.gelezen++
+      if (Array.isArray(r.letOp) && r.letOp.length > 0) p.nietZeker++
+    }
     per.set(s.soort, p)
   }
   const perSoort = [...per.entries()]
