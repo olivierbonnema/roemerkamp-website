@@ -40,7 +40,7 @@ export const BORROWER_PAGE: SitePage = {
   href: "/vastgoedfinanciering-zonder-bank",
   label: "Voor leningnemers",
   description: "Vastgoedfinanciering zonder bank, met de voorwaarden, de kosten en het verloop van een aanvraag.",
-  updated: "2026-11-30",
+  updated: "2026-12-02",
 }
 
 /** The product page for investors. */
@@ -48,7 +48,7 @@ export const INVESTOR_PAGE: SitePage = {
   href: "/voor-investeerders",
   label: "Voor investeerders",
   description: "Het rendement, de zekerheden, de risico's en de werkwijze van investeren in vastgoedleningen met hypothecaire zekerheid.",
-  updated: "2026-11-30",
+  updated: "2026-12-02",
 }
 
 /** Situation pages: what is different in this situation, with a link to the product page. Menu order. */
@@ -99,7 +99,7 @@ export const SITUATION_PAGES: SitePage[] = [
     href: "/onderhandse-hypotheek",
     label: "Onderhandse hypotheek",
     description: "Een lening van een particuliere geldverstrekker, notarieel vastgelegd.",
-    updated: "2026-11-30",
+    updated: "2026-12-02",
   },
 ]
 
@@ -107,7 +107,7 @@ export const SITUATION_PAGES: SitePage[] = [
 export const COMPANY_PAGES: SitePage[] = [
   { href: "/situaties", label: "Situaties", description: "Overzicht van situaties waarin wij financieren.", updated: "2026-11-30" },
   { href: "/casussen", label: "Casussen", description: "Financieringen uit de praktijk, geanonimiseerd.", updated: "2026-11-30" },
-  { href: "/over-ons", label: "Over ons", description: "Wie wij zijn.", updated: "2026-11-25" },
+  { href: "/over-ons", label: "Over ons", description: "Wie wij zijn.", updated: "2026-12-02" },
   { href: "/nadere-informatie", label: "Toezicht en registraties", description: "AFM-vergunning, Kifid en duurzaamheid.", updated: "2026-11-03" },
   { href: "/contact", label: "Contact", description: "Neem contact met ons op.", updated: "2026-05-15" },
   { href: "/financieringsaanvraag", label: "Financieringsaanvraag", description: "Dien uw aanvraag in.", updated: "2026-11-03" },

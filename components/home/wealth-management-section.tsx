@@ -23,13 +23,10 @@ export function WealthManagementSection() {
             <SectionHeading>Voor leningnemers</SectionHeading>
             <div className="mt-6 space-y-4">
               <p className="text-gray-700 leading-relaxed">
-                Samen werken we vanuit een duidelijke lange termijn visie, met vertrouwen in elkaar, ook wanneer een financiering complex is of snel rond moet komen. Door echt naar het verhaal achter de aanvraag te kijken, ontstaat een financiering op maat die past bij de situatie van de leningnemer en rust kan bieden, ook wanneer een bank niet thuis geeft.
+                Bancaire financiering niet mogelijk: Lange &amp; Partners kan in veel gevallen wel een tijdelijke financieringsoplossing bieden.
               </p>
               <p className="text-gray-700 leading-relaxed">
-                Om de ambities en plannen van onze leningnemers waar te maken, kijken wij verder dan alleen de cijfers op papier. We denken actief mee over de best passende financieringsvorm en voorwaarden die aansluiten bij de persoonlijke situatie en doelen van de leningnemer, met korte lijnen en snelle besluitvorming.
-              </p>
-              <p className="text-gray-700 leading-relaxed">
-                Of het nu gaat om vastgoedontwikkeling, een bedrijfsovername, overbruggingsfinanciering of een bijzondere situatie die buiten het kader van een bank valt, wij begeleiden onze leningnemers persoonlijk, transparant en met oog voor een langdurige relatie, zoals wij dat ook voor onze eigen familie zouden doen.
+                Als het onderpand genoeg hypothecaire dekking geeft, de rentelasten betaald kunnen worden en er uitzicht is op aflossing binnen een redelijke termijn (tot 5 jaar), dan kan Lange &amp; Partners vaak een oplossing bieden.
               </p>
             </div>
             <Link

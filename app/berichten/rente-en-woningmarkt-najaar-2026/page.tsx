@@ -58,7 +58,6 @@ export default function RenteEnWoningmarktPage() {
           categorie="Actueel"
           titel={<>Hogere rente, rustiger woningmarkt: wat dat doet met uw&nbsp;exit</>}
           intro="De ECB heeft de rente dit jaar twee keer verhoogd en de woningmarkt koelt af. Voor wie een tijdelijke lening aflost uit verkoop of herfinanciering, verandert daarmee de rekensom."
-          auteur="Marco Lange"
           datumIso="2026-11-25"
           datumTekst="25 november 2026"
         />
